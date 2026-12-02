@@ -46,43 +46,45 @@ class ExoPlayerController(
     context: Context,
     internal val resolver: StreamResolver,
     http: OkHttpClient,
-) : PlayerController, PlayerHost {
-
+) : PlayerController,
+    PlayerHost {
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sourceBuilder = StreamMediaSourceBuilder(appContext, http)
 
-    private val trackSelector = DefaultTrackSelector(appContext).apply {
-        setParameters(buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
-    }
+    private val trackSelector =
+        DefaultTrackSelector(appContext).apply {
+            setParameters(buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true))
+        }
 
-    private val exo: ExoPlayer = ExoPlayer.Builder(appContext)
-        .setLooper(Looper.getMainLooper())
-        .setTrackSelector(trackSelector)
-        .setLoadControl(
-            DefaultLoadControl.Builder()
-                .setBufferDurationsMs(
-                    MIN_BUFFER_MS,
-                    MAX_BUFFER_MS,
-                    BUFFER_FOR_PLAYBACK_MS,
-                    BUFFER_AFTER_REBUFFER_MS,
-                )
-                .setPrioritizeTimeOverSizeThresholds(true)
-                .build(),
-        )
-        .setAudioAttributes(
-            AudioAttributes.Builder()
-                .setUsage(C.USAGE_MEDIA)
-                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-                .build(),
-            true,
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_NETWORK)
-        .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
-        .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
-        .build()
+    private val exo: ExoPlayer =
+        ExoPlayer
+            .Builder(appContext)
+            .setLooper(Looper.getMainLooper())
+            .setTrackSelector(trackSelector)
+            .setLoadControl(
+                DefaultLoadControl
+                    .Builder()
+                    .setBufferDurationsMs(
+                        MIN_BUFFER_MS,
+                        MAX_BUFFER_MS,
+                        BUFFER_FOR_PLAYBACK_MS,
+                        BUFFER_AFTER_REBUFFER_MS,
+                    ).setPrioritizeTimeOverSizeThresholds(true)
+                    .build(),
+            ).setAudioAttributes(
+                AudioAttributes
+                    .Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                true,
+            ).setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .setSeekBackIncrementMs(SEEK_INCREMENT_MS)
+            .setSeekForwardIncrementMs(SEEK_INCREMENT_MS)
+            .build()
 
     override val player: Player = QueuePlayer()
 
@@ -115,59 +117,65 @@ class ExoPlayerController(
     private var lastSkipRealtime = 0L
 
     init {
-        exo.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_BUFFERING -> {
-                        _state.update { it.copy(status = PlayerState.Status.BUFFERING) }
-                        startTicker()
-                    }
-                    Player.STATE_READY -> {
-                        recoveringFromError = false
-                        val duration = exo.duration
-                        _state.update {
-                            it.copy(
-                                status = PlayerState.Status.READY,
-                                durationMs = if (duration != C.TIME_UNSET) duration else it.durationMs,
-                                error = null,
-                            )
+        exo.addListener(
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    when (playbackState) {
+                        Player.STATE_BUFFERING -> {
+                            _state.update { it.copy(status = PlayerState.Status.BUFFERING) }
+                            startTicker()
                         }
-                        startTicker()
+
+                        Player.STATE_READY -> {
+                            recoveringFromError = false
+                            val duration = exo.duration
+                            _state.update {
+                                it.copy(
+                                    status = PlayerState.Status.READY,
+                                    durationMs = if (duration != C.TIME_UNSET) duration else it.durationMs,
+                                    error = null,
+                                )
+                            }
+                            startTicker()
+                        }
+
+                        Player.STATE_ENDED -> {
+                            onEnded()
+                        }
                     }
-                    Player.STATE_ENDED -> onEnded()
                 }
-            }
 
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                _state.update { it.copy(isPlaying = isPlaying) }
-                if (isPlaying && !PlaybackService.running) PlaybackService.start(appContext)
-                tick()
-            }
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    _state.update { it.copy(isPlaying = isPlaying) }
+                    if (isPlaying && !PlaybackService.running) PlaybackService.start(appContext)
+                    tick()
+                }
 
-            override fun onPlayerError(error: PlaybackException) {
-                handlePlayerError(error)
-            }
+                override fun onPlayerError(error: PlaybackException) {
+                    handlePlayerError(error)
+                }
 
-            override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
-                _state.update { it.copy(speed = playbackParameters.speed) }
-            }
+                override fun onPlaybackParametersChanged(playbackParameters: PlaybackParameters) {
+                    _state.update { it.copy(speed = playbackParameters.speed) }
+                }
 
-            override fun onTracksChanged(tracks: Tracks) {
-                updateSelectedTracks(tracks)
-            }
+                override fun onTracksChanged(tracks: Tracks) {
+                    updateSelectedTracks(tracks)
+                }
 
-            override fun onVideoSizeChanged(videoSize: VideoSize) {
-                _state.update { it.copy(activeHeight = minOf(videoSize.width, videoSize.height)) }
-            }
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    _state.update { it.copy(activeHeight = minOf(videoSize.width, videoSize.height)) }
+                }
 
-            override fun onPositionDiscontinuity(
-                oldPosition: Player.PositionInfo,
-                newPosition: Player.PositionInfo,
-                reason: Int,
-            ) {
-                tick()
-            }
-        })
+                override fun onPositionDiscontinuity(
+                    oldPosition: Player.PositionInfo,
+                    newPosition: Player.PositionInfo,
+                    reason: Int,
+                ) {
+                    tick()
+                }
+            },
+        )
     }
 
     private fun currentVideo(): Video? {
@@ -188,19 +196,30 @@ class ExoPlayerController(
 
     private fun hasPreviousInQueue(): Boolean = _queue.value.currentIndex > 0
 
-    override fun play(video: Video, queue: List<Video>, startPositionMs: Long) = onMain {
+    override fun play(
+        video: Video,
+        queue: List<Video>,
+        startPositionMs: Long,
+    ) = onMain {
         val items = if (queue.any { it.id == video.id }) queue else listOf(video) + queue
         _queue.value = PlayQueue(items, items.indexOfFirst { it.id == video.id })
         load(startPositionMs)
     }
 
-    override fun playQueue(queue: List<Video>, startIndex: Int, startPositionMs: Long) = onMain {
+    override fun playQueue(
+        queue: List<Video>,
+        startIndex: Int,
+        startPositionMs: Long,
+    ) = onMain {
         if (queue.isEmpty()) return@onMain
         _queue.value = PlayQueue(queue, startIndex.coerceIn(0, queue.lastIndex))
         load(startPositionMs)
     }
 
-    override fun enqueue(video: Video, playNext: Boolean) = onMain {
+    override fun enqueue(
+        video: Video,
+        playNext: Boolean,
+    ) = onMain {
         val q = _queue.value
         if (q.items.isEmpty() || q.currentIndex < 0) {
             _queue.value = PlayQueue(listOf(video), 0)
@@ -212,112 +231,139 @@ class ExoPlayerController(
         _queue.value = q.copy(items = items)
     }
 
-    override fun removeFromQueue(index: Int) = onMain {
-        val q = _queue.value
-        if (index < 0 || index >= q.items.size) return@onMain
-        val items = q.items.toMutableList()
-        items.removeAt(index)
-        when {
-            items.isEmpty() -> stop()
-            index == q.currentIndex -> {
-                _queue.value = PlayQueue(items, index.coerceAtMost(items.lastIndex))
-                load(0L)
-            }
-            index < q.currentIndex -> _queue.value = PlayQueue(items, q.currentIndex - 1)
-            else -> _queue.value = q.copy(items = items)
-        }
-    }
+    override fun removeFromQueue(index: Int) =
+        onMain {
+            val q = _queue.value
+            if (index < 0 || index >= q.items.size) return@onMain
+            val items = q.items.toMutableList()
+            items.removeAt(index)
+            when {
+                items.isEmpty() -> {
+                    stop()
+                }
 
-    override fun moveInQueue(from: Int, to: Int) = onMain {
+                index == q.currentIndex -> {
+                    _queue.value = PlayQueue(items, index.coerceAtMost(items.lastIndex))
+                    load(0L)
+                }
+
+                index < q.currentIndex -> {
+                    _queue.value = PlayQueue(items, q.currentIndex - 1)
+                }
+
+                else -> {
+                    _queue.value = q.copy(items = items)
+                }
+            }
+        }
+
+    override fun moveInQueue(
+        from: Int,
+        to: Int,
+    ) = onMain {
         val q = _queue.value
         if (from < 0 || from >= q.items.size || to < 0 || to >= q.items.size || from == to) return@onMain
         val items = q.items.toMutableList()
         items.add(to, items.removeAt(from))
         val current = q.currentIndex
-        val newIndex = when {
-            current == from -> to
-            from < current && to >= current -> current - 1
-            from > current && to <= current -> current + 1
-            else -> current
-        }
+        val newIndex =
+            when {
+                current == from -> to
+                from < current && to >= current -> current - 1
+                from > current && to <= current -> current + 1
+                else -> current
+            }
         _queue.value = PlayQueue(items, newIndex)
     }
 
-    override fun togglePlayPause() = onMain {
-        when {
-            exo.playbackState == Player.STATE_ENDED -> resume()
-            exo.playWhenReady -> pause()
-            else -> resume()
+    override fun togglePlayPause() =
+        onMain {
+            when {
+                exo.playbackState == Player.STATE_ENDED -> resume()
+                exo.playWhenReady -> pause()
+                else -> resume()
+            }
         }
-    }
 
     override fun pause() = onMain { exo.playWhenReady = false }
 
-    override fun resume() = onMain {
-        if (!PlaybackService.running && currentVideo() != null) PlaybackService.start(appContext)
-        when {
-            exo.playbackState == Player.STATE_ENDED -> {
-                exo.seekTo(0L)
-                exo.playWhenReady = true
+    override fun resume() =
+        onMain {
+            if (!PlaybackService.running && currentVideo() != null) PlaybackService.start(appContext)
+            when {
+                exo.playbackState == Player.STATE_ENDED -> {
+                    exo.seekTo(0L)
+                    exo.playWhenReady = true
+                }
+
+                exo.playbackState == Player.STATE_IDLE && loadJob?.isActive != true && currentVideo() != null -> {
+                    load(_state.value.positionMs)
+                }
+
+                else -> {
+                    exo.playWhenReady = true
+                }
             }
-            exo.playbackState == Player.STATE_IDLE && loadJob?.isActive != true && currentVideo() != null ->
-                load(_state.value.positionMs)
-            else -> exo.playWhenReady = true
         }
-    }
 
-    override fun seekTo(positionMs: Long) = onMain {
-        if (exo.mediaItemCount == 0) return@onMain
-        val target = positionMs.coerceAtLeast(0L)
-        exo.seekTo(target)
-        _state.update { it.copy(positionMs = target) }
-    }
-
-    override fun seekBy(deltaMs: Long) = onMain {
-        val duration = exo.duration
-        val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
-        seekTo(if (duration != C.TIME_UNSET) target.coerceAtMost(duration) else target)
-    }
-
-    override fun next() = onMain {
-        val index = nextIndex()
-        if (index != null) {
-            _queue.update { it.copy(currentIndex = index) }
-            load(0L)
-        } else if (_state.value.autoplay) {
-            requestAutoplay(countdown = false)
+    override fun seekTo(positionMs: Long) =
+        onMain {
+            if (exo.mediaItemCount == 0) return@onMain
+            val target = positionMs.coerceAtLeast(0L)
+            exo.seekTo(target)
+            _state.update { it.copy(positionMs = target) }
         }
-    }
 
-    override fun previous() = onMain {
-        if (exo.currentPosition <= PREVIOUS_RESTART_THRESHOLD_MS && hasPreviousInQueue()) {
-            _queue.update { it.copy(currentIndex = it.currentIndex - 1) }
-            load(0L)
-        } else {
-            seekTo(0L)
+    override fun seekBy(deltaMs: Long) =
+        onMain {
+            val duration = exo.duration
+            val target = (exo.currentPosition + deltaMs).coerceAtLeast(0L)
+            seekTo(if (duration != C.TIME_UNSET) target.coerceAtMost(duration) else target)
         }
-    }
 
-    override fun stop() = onMain {
-        cancelLoad()
-        stopTicker()
-        autoplayJob?.cancel()
-        exo.stop()
-        exo.clearMediaItems()
-        currentResolved = null
-        preResolvedId = null
-        _queue.value = PlayQueue()
-        _state.update {
-            PlayerState(
-                speed = it.speed,
-                quality = it.quality,
-                loop = it.loop,
-                autoplay = it.autoplay,
-                autoplayCountdownMs = it.autoplayCountdownMs,
-                audioOnly = it.audioOnly,
-            )
+    override fun next() =
+        onMain {
+            val index = nextIndex()
+            if (index != null) {
+                _queue.update { it.copy(currentIndex = index) }
+                load(0L)
+            } else {
+                // A manual Next requests the suggested video even when autoplay is disabled.
+                requestAutoplay(countdown = false)
+            }
         }
-    }
+
+    override fun previous() =
+        onMain {
+            if (exo.currentPosition <= PREVIOUS_RESTART_THRESHOLD_MS && hasPreviousInQueue()) {
+                _queue.update { it.copy(currentIndex = it.currentIndex - 1) }
+                load(0L)
+            } else {
+                seekTo(0L)
+            }
+        }
+
+    override fun stop() =
+        onMain {
+            cancelLoad()
+            stopTicker()
+            autoplayJob?.cancel()
+            exo.stop()
+            exo.clearMediaItems()
+            currentResolved = null
+            preResolvedId = null
+            _queue.value = PlayQueue()
+            _state.update {
+                PlayerState(
+                    speed = it.speed,
+                    quality = it.quality,
+                    loop = it.loop,
+                    autoplay = it.autoplay,
+                    autoplayCountdownMs = it.autoplayCountdownMs,
+                    audioOnly = it.audioOnly,
+                )
+            }
+        }
 
     private fun cancelLoad() {
         loadJob?.cancel()
@@ -325,7 +371,11 @@ class ExoPlayerController(
         loadGeneration++
     }
 
-    private fun load(startPositionMs: Long, playWhenReady: Boolean = true, recovery: Boolean = false) {
+    private fun load(
+        startPositionMs: Long,
+        playWhenReady: Boolean = true,
+        recovery: Boolean = false,
+    ) {
         cancelLoad()
         autoplayJob?.cancel()
         val video = currentVideo() ?: return
@@ -364,64 +414,69 @@ class ExoPlayerController(
         }
         PlaybackService.start(appContext)
 
-        loadJob = scope.launch {
-            try {
-                val offline = offlineProvider?.let { provider ->
-                    runCatching { provider(video.id) }.getOrNull()
-                }
-                if (offline != null) {
+        loadJob =
+            scope.launch {
+                try {
+                    val offline =
+                        offlineProvider?.let { provider ->
+                            runCatching { provider(video.id) }.getOrNull()
+                        }
+                    if (offline != null) {
+                        if (generation != loadGeneration) return@launch
+                        currentSourceAdaptive = false
+                        exo.setMediaSource(
+                            sourceBuilder.buildOffline(offline, mediaItemFor(video, offline.title)),
+                            startPositionMs.coerceAtLeast(0L),
+                        )
+                        exo.prepare()
+                        _state.update {
+                            it.copy(
+                                status = PlayerState.Status.BUFFERING,
+                                durationMs = offline.durationSeconds?.let { s -> s * 1000 } ?: it.durationMs,
+                                isLive = false,
+                            )
+                        }
+                        startTicker()
+                        return@launch
+                    }
+
+                    val resolved = withContext(Dispatchers.IO) { resolver.resolve(video.id) }
                     if (generation != loadGeneration) return@launch
-                    currentSourceAdaptive = false
-                    exo.setMediaSource(
-                        sourceBuilder.buildOffline(offline, mediaItemFor(video, offline.title)),
-                        startPositionMs.coerceAtLeast(0L),
-                    )
+                    currentResolved = resolved
+
+                    val built = sourceBuilder.build(resolved, mediaItemFor(video, resolved), _state.value.quality)
+                    currentSourceAdaptive = built.adaptive
+                    applyTrackSelection()
+                    if (resolved.isLive) {
+                        exo.setMediaSource(built.source)
+                    } else {
+                        exo.setMediaSource(built.source, startPositionMs.coerceAtLeast(0L))
+                    }
                     exo.prepare()
                     _state.update {
                         it.copy(
                             status = PlayerState.Status.BUFFERING,
-                            durationMs = offline.durationSeconds?.let { s -> s * 1000 } ?: it.durationMs,
-                            isLive = false,
+                            isLive = resolved.isLive,
+                            durationMs = resolved.durationSeconds?.let { s -> s * 1000 } ?: it.durationMs,
+                            availableQualities = QualityMapping.qualityOptions(resolved),
+                            captions = QualityMapping.captionOptions(resolved),
+                            audioTracks = QualityMapping.audioTrackOptions(resolved),
                         )
                     }
                     startTicker()
-                    return@launch
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (generation != loadGeneration) return@launch
+                    onLoadFailed(video, e)
                 }
-
-                val resolved = withContext(Dispatchers.IO) { resolver.resolve(video.id) }
-                if (generation != loadGeneration) return@launch
-                currentResolved = resolved
-
-                val built = sourceBuilder.build(resolved, mediaItemFor(video, resolved), _state.value.quality)
-                currentSourceAdaptive = built.adaptive
-                applyTrackSelection()
-                if (resolved.isLive) {
-                    exo.setMediaSource(built.source)
-                } else {
-                    exo.setMediaSource(built.source, startPositionMs.coerceAtLeast(0L))
-                }
-                exo.prepare()
-                _state.update {
-                    it.copy(
-                        status = PlayerState.Status.BUFFERING,
-                        isLive = resolved.isLive,
-                        durationMs = resolved.durationSeconds?.let { s -> s * 1000 } ?: it.durationMs,
-                        availableQualities = QualityMapping.qualityOptions(resolved),
-                        captions = QualityMapping.captionOptions(resolved),
-                        audioTracks = QualityMapping.audioTrackOptions(resolved),
-                    )
-                }
-                startTicker()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                if (generation != loadGeneration) return@launch
-                onLoadFailed(video, e)
             }
-        }
     }
 
-    private fun onLoadFailed(video: Video, e: Exception) {
+    private fun onLoadFailed(
+        video: Video,
+        e: Exception,
+    ) {
         Log.w(TAG, "Could not load ${video.id}", e)
         val unavailable = e is VideoUnavailableException
         stopTicker()
@@ -429,11 +484,12 @@ class ExoPlayerController(
             it.copy(
                 status = PlayerState.Status.ERROR,
                 isPlaying = false,
-                error = PlayerError(
-                    message = e.message ?: "Playback failed",
-                    recoverable = !unavailable,
-                    cause = e,
-                ),
+                error =
+                    PlayerError(
+                        message = e.message ?: "Playback failed",
+                        recoverable = !unavailable,
+                        cause = e,
+                    ),
             )
         }
         if (unavailable && _queue.value.currentIndex + 1 <= _queue.value.items.lastIndex) {
@@ -445,23 +501,33 @@ class ExoPlayerController(
         }
     }
 
-    private fun mediaItemFor(video: Video, resolved: ResolvedStreams): MediaItem =
-        mediaItemFor(video, resolved.title)
+    private fun mediaItemFor(
+        video: Video,
+        resolved: ResolvedStreams,
+    ): MediaItem = mediaItemFor(video, resolved.title)
 
-    private fun mediaItemFor(video: Video, title: String?): MediaItem {
-        val artwork = video.thumbnails.maxByOrNull { it.width ?: 0 }?.url?.let(Uri::parse)
-        return MediaItem.Builder()
+    private fun mediaItemFor(
+        video: Video,
+        title: String?,
+    ): MediaItem {
+        val artwork =
+            video.thumbnails
+                .maxByOrNull { it.width ?: 0 }
+                ?.url
+                ?.let(Uri::parse)
+        return MediaItem
+            .Builder()
             .setMediaId(video.id)
             .setMediaMetadata(
-                MediaMetadata.Builder()
+                MediaMetadata
+                    .Builder()
                     .setTitle(title ?: video.title)
                     .setArtist(video.channel?.name)
                     .setArtworkUri(artwork)
                     .setMediaType(MediaMetadata.MEDIA_TYPE_VIDEO)
                     .setIsPlayable(true)
                     .build(),
-            )
-            .build()
+            ).build()
     }
 
     private fun onEnded() {
@@ -483,79 +549,89 @@ class ExoPlayerController(
         val provider = autoplayProvider ?: return
         val current = currentVideo() ?: return
         autoplayJob?.cancel()
-        autoplayJob = scope.launch {
-            val next = try {
-                provider(current)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Log.w(TAG, "Autoplay provider failed", e)
-                null
-            } ?: return@launch
-            if (currentVideo()?.id != current.id) return@launch
+        autoplayJob =
+            scope.launch {
+                val next =
+                    try {
+                        provider(current)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Autoplay provider failed", e)
+                        null
+                    } ?: return@launch
+                if (currentVideo()?.id != current.id) return@launch
 
-            val wait = _state.value.autoplayCountdownMs
-            if (countdown && wait > 0) {
-                _state.update {
-                    it.copy(
-                        upNext = next,
-                        upNextAtMillis = System.currentTimeMillis() + wait,
-                        upNextPaused = false,
-                    )
+                val wait = _state.value.autoplayCountdownMs
+                if (countdown && wait > 0 && _state.value.autoplay) {
+                    _state.update {
+                        it.copy(
+                            upNext = next,
+                            upNextAtMillis = System.currentTimeMillis() + wait,
+                            upNextPaused = false,
+                        )
+                    }
+                    launch(Dispatchers.IO) { runCatching { resolver.resolve(next.id) } }
+                    delay(wait)
+                    if (_state.value.upNext?.id != next.id) return@launch
                 }
-                launch(Dispatchers.IO) { runCatching { resolver.resolve(next.id) } }
-                delay(wait)
-                if (_state.value.upNext?.id != next.id) return@launch
-            }
-            startAfter(current, next)
-        }
-    }
-
-    override fun holdUpNext(hold: Boolean) = onMain {
-        val s = _state.value
-        val next = s.upNext ?: return@onMain
-        if (s.upNextPaused == hold) return@onMain
-        autoplayJob?.cancel()
-        if (hold) {
-            _state.update { it.copy(upNextPaused = true, upNextAtMillis = 0L) }
-            return@onMain
-        }
-        val wait = s.autoplayCountdownMs
-        _state.update {
-            it.copy(upNextPaused = false, upNextAtMillis = System.currentTimeMillis() + wait)
-        }
-        val current = currentVideo() ?: return@onMain
-        autoplayJob = scope.launch {
-            delay(wait)
-            if (_state.value.upNext?.id == next.id && !_state.value.upNextPaused) {
                 startAfter(current, next)
             }
-        }
     }
 
-    private fun startAfter(current: Video, next: Video) {
+    override fun holdUpNext(hold: Boolean) =
+        onMain {
+            val s = _state.value
+            val next = s.upNext ?: return@onMain
+            if (s.upNextPaused == hold) return@onMain
+            autoplayJob?.cancel()
+            if (hold) {
+                _state.update { it.copy(upNextPaused = true, upNextAtMillis = 0L) }
+                return@onMain
+            }
+            val wait = s.autoplayCountdownMs
+            _state.update {
+                it.copy(upNextPaused = false, upNextAtMillis = System.currentTimeMillis() + wait)
+            }
+            val current = currentVideo() ?: return@onMain
+            autoplayJob =
+                scope.launch {
+                    delay(wait)
+                    if (_state.value.upNext?.id == next.id && !_state.value.upNextPaused) {
+                        startAfter(current, next)
+                    }
+                }
+        }
+
+    private fun startAfter(
+        current: Video,
+        next: Video,
+    ) {
         val q = _queue.value
         if (q.items.getOrNull(q.currentIndex)?.id != current.id) return
         _queue.value = PlayQueue(q.items + next, q.items.size)
         load(0L)
     }
 
-    override fun playUpNext() = onMain {
-        val next = _state.value.upNext
-        val current = currentVideo()
-        if (next == null || current == null) return@onMain
-        autoplayJob?.cancel()
-        startAfter(current, next)
-    }
+    override fun playUpNext() =
+        onMain {
+            val next = _state.value.upNext
+            val current = currentVideo()
+            if (next == null || current == null) return@onMain
+            autoplayJob?.cancel()
+            startAfter(current, next)
+        }
 
-    override fun setAutoplayCountdown(millis: Long) = onMain {
-        _state.update { it.copy(autoplayCountdownMs = millis.coerceAtLeast(0L)) }
-    }
+    override fun setAutoplayCountdown(millis: Long) =
+        onMain {
+            _state.update { it.copy(autoplayCountdownMs = millis.coerceAtLeast(0L)) }
+        }
 
-    override fun cancelUpNext() = onMain {
-        autoplayJob?.cancel()
-        _state.update { it.copy(upNext = null, upNextAtMillis = 0L, upNextPaused = false) }
-    }
+    override fun cancelUpNext() =
+        onMain {
+            autoplayJob?.cancel()
+            _state.update { it.copy(upNext = null, upNextAtMillis = 0L, upNextPaused = false) }
+        }
 
     private fun handlePlayerError(error: PlaybackException) {
         val video = currentVideo()
@@ -594,20 +670,21 @@ class ExoPlayerController(
 
         Log.w(TAG, "Playback error ${error.errorCodeName}", error)
         stopTicker()
-        val message = if (http != null) {
-            "The video server answered HTTP $http"
-        } else {
-            buildString {
-                append(error.message ?: error.errorCodeName)
-                var cause = error.cause
-                var depth = 0
-                while (cause != null && depth++ < 3) {
-                    append(" · ").append(cause.javaClass.simpleName)
-                    cause.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it.take(120)) }
-                    cause = cause.cause
+        val message =
+            if (http != null) {
+                "The video server answered HTTP $http"
+            } else {
+                buildString {
+                    append(error.message ?: error.errorCodeName)
+                    var cause = error.cause
+                    var depth = 0
+                    while (cause != null && depth++ < 3) {
+                        append(" · ").append(cause.javaClass.simpleName)
+                        cause.message?.takeIf { it.isNotBlank() }?.let { append(": ").append(it.take(120)) }
+                        cause = cause.cause
+                    }
                 }
             }
-        }
         _state.update {
             it.copy(
                 status = PlayerState.Status.ERROR,
@@ -629,12 +706,13 @@ class ExoPlayerController(
 
     private fun startTicker() {
         if (tickerJob?.isActive == true) return
-        tickerJob = scope.launch {
-            while (isActive) {
-                tick()
-                delay(TICK_MS)
+        tickerJob =
+            scope.launch {
+                while (isActive) {
+                    tick()
+                    delay(TICK_MS)
+                }
             }
-        }
     }
 
     private fun stopTicker() {
@@ -657,7 +735,10 @@ class ExoPlayerController(
         maybePreResolveNext(position, duration)
     }
 
-    override fun setSkipSegments(videoId: String, segments: List<SkipSegment>) = onMain {
+    override fun setSkipSegments(
+        videoId: String,
+        segments: List<SkipSegment>,
+    ) = onMain {
         skipVideoId = videoId
         skipSegments = segments.sortedBy { it.startMs }
         _state.update { it.copy(segments = skipSegments) }
@@ -668,9 +749,10 @@ class ExoPlayerController(
         val videoId = currentVideo()?.id ?: return
         if (skipVideoId != videoId || skipSegments.isEmpty()) return
         // Without the tolerance a seek that lands a few ms short of endMs would skip again.
-        val segment = skipSegments.firstOrNull {
-            it.skip && position >= it.startMs && position < it.endMs - SKIP_TOLERANCE_MS
-        } ?: return
+        val segment =
+            skipSegments.firstOrNull {
+                it.skip && position >= it.startMs && position < it.endMs - SKIP_TOLERANCE_MS
+            } ?: return
         val now = SystemClock.elapsedRealtime()
         // Lets the user seek back into a segment that was just skipped and watch it.
         if (segment.uuid == _state.value.lastSkippedSegment?.uuid && now - lastSkipRealtime < RESKIP_GRACE_MS) {
@@ -681,7 +763,10 @@ class ExoPlayerController(
         _state.update { it.copy(positionMs = segment.endMs, lastSkippedSegment = segment) }
     }
 
-    private fun maybePreResolveNext(position: Long, duration: Long) {
+    private fun maybePreResolveNext(
+        position: Long,
+        duration: Long,
+    ) {
         if (duration == C.TIME_UNSET || duration <= 0) return
         if (duration - position > PRE_RESOLVE_WINDOW_MS) return
         val index = nextIndex() ?: return
@@ -697,46 +782,53 @@ class ExoPlayerController(
         }
     }
 
-    override fun setQuality(selection: QualitySelection) = onMain {
-        _state.update { it.copy(quality = selection) }
-        applyTrackSelection()
-        // Progressive sources are a single fixed rendition, so a new cap needs a rebuilt source.
-        if (!currentSourceAdaptive && currentResolved != null && !_state.value.isLive) {
-            load(exo.currentPosition, exo.playWhenReady)
+    override fun setQuality(selection: QualitySelection) =
+        onMain {
+            _state.update { it.copy(quality = selection) }
+            applyTrackSelection()
+            // Progressive sources are a single fixed rendition, so a new cap needs a rebuilt source.
+            if (!currentSourceAdaptive && currentResolved != null && !_state.value.isLive) {
+                load(exo.currentPosition, exo.playWhenReady)
+            }
         }
-    }
 
-    override fun setSpeed(speed: Float) = onMain {
-        val clamped = speed.coerceIn(0.25f, 4.0f)
-        exo.setPlaybackSpeed(clamped)
-        _state.update { it.copy(speed = clamped) }
-    }
+    override fun setSpeed(speed: Float) =
+        onMain {
+            val clamped = speed.coerceIn(0.25f, 4.0f)
+            exo.setPlaybackSpeed(clamped)
+            _state.update { it.copy(speed = clamped) }
+        }
 
-    override fun setCaptions(languageCode: String?) = onMain {
-        preferredCaption = languageCode
-        _state.update { it.copy(selectedCaption = languageCode) }
-        applyTrackSelection()
-    }
+    override fun setCaptions(languageCode: String?) =
+        onMain {
+            preferredCaption = languageCode
+            _state.update { it.copy(selectedCaption = languageCode) }
+            applyTrackSelection()
+        }
 
-    override fun setAudioTrack(languageCode: String?) = onMain {
-        preferredAudio = languageCode
-        _state.update { it.copy(selectedAudioTrack = languageCode) }
-        applyTrackSelection()
-    }
+    override fun setAudioTrack(languageCode: String?) =
+        onMain {
+            preferredAudio = languageCode
+            _state.update { it.copy(selectedAudioTrack = languageCode) }
+            applyTrackSelection()
+        }
 
-    override fun setLoop(mode: LoopMode) = onMain {
-        exo.repeatMode = if (mode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
-        _state.update { it.copy(loop = mode) }
-    }
+    override fun setLoop(mode: LoopMode) =
+        onMain {
+            exo.repeatMode = if (mode == LoopMode.ONE) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            _state.update { it.copy(loop = mode) }
+        }
 
-    override fun setAutoplay(enabled: Boolean) = onMain {
-        _state.update { it.copy(autoplay = enabled) }
-    }
+    override fun setAutoplay(enabled: Boolean) =
+        onMain {
+            _state.update { it.copy(autoplay = enabled) }
+        }
 
-    override fun setAudioOnly(enabled: Boolean) = onMain {
-        _state.update { it.copy(audioOnly = enabled) }
-        applyTrackSelection()
-    }
+    override fun setAudioOnly(enabled: Boolean) =
+        onMain {
+            _state.update { it.copy(audioOnly = enabled) }
+            applyTrackSelection()
+        }
 
     private fun applyTrackSelection() {
         val s = _state.value
@@ -777,7 +869,7 @@ class ExoPlayerController(
 
     // The media session's next/previous walk our queue, not ExoPlayer's single-item timeline.
     private inner class QueuePlayer : ForwardingPlayer(exo) {
-        override fun hasNextMediaItem(): Boolean = hasNextInQueue()
+        override fun hasNextMediaItem(): Boolean = exo.mediaItemCount > 0
 
         override fun hasPreviousMediaItem(): Boolean = hasPreviousInQueue()
 
@@ -791,9 +883,11 @@ class ExoPlayerController(
 
         override fun getAvailableCommands(): Player.Commands {
             val hasItem = exo.mediaItemCount > 0
-            return super.getAvailableCommands().buildUpon()
-                .addIf(Player.COMMAND_SEEK_TO_NEXT, hasItem && (hasNextInQueue() || _state.value.autoplay))
-                .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, hasNextInQueue())
+            return super
+                .getAvailableCommands()
+                .buildUpon()
+                .addIf(Player.COMMAND_SEEK_TO_NEXT, hasItem)
+                .addIf(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM, hasItem)
                 .addIf(Player.COMMAND_SEEK_TO_PREVIOUS, hasItem)
                 .addIf(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM, hasPreviousInQueue())
                 .build()
@@ -817,14 +911,15 @@ class ExoPlayerController(
         const val BUFFER_FOR_PLAYBACK_MS = 2_500
         const val BUFFER_AFTER_REBUFFER_MS = 5_000
 
-        private val CAPTION_PARSE_ERRORS = setOf(
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
-            PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
-            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
-            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
-        )
+        private val CAPTION_PARSE_ERRORS =
+            setOf(
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_DECODING_FAILED,
+                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+                PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
+                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND,
+            )
     }
 }

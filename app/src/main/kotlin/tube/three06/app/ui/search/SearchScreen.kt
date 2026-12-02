@@ -59,11 +59,11 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.ItemView
-import tube.three06.app.ui.common.feedColumns
-import tube.three06.app.ui.common.feedItems
 import tube.three06.app.ui.common.LocalNavigator
 import tube.three06.app.ui.common.Paged
 import tube.three06.app.ui.common.PagedColumn
+import tube.three06.app.ui.common.feedColumns
+import tube.three06.app.ui.common.feedItems
 import tube.three06.app.ui.common.graphViewModel
 import tube.three06.app.ui.common.hidingShorts
 import tube.three06.app.ui.common.itemKey
@@ -74,27 +74,36 @@ import tube.three06.innertube.model.SearchFilter
 import tube.three06.recommend.WatchEvent
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
-class SearchViewModel(private val graph: AppGraph, initialQuery: String?) : ViewModel() {
+class SearchViewModel(
+    private val graph: AppGraph,
+    initialQuery: String?,
+) : ViewModel() {
     val query = MutableStateFlow(initialQuery ?: "")
     val submitted = MutableStateFlow(initialQuery?.takeIf { it.isNotBlank() })
     val filter = MutableStateFlow(SearchFilter())
 
-    val recent: StateFlow<List<String>> = graph.library.recentSearches()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val recent: StateFlow<List<String>> =
+        graph.library
+            .recentSearches()
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val suggestions: StateFlow<List<String>> = query
-        .debounce(250)
-        .distinctUntilChanged()
-        .mapLatest { q ->
-            if (q.length < 2) emptyList()
-            else runCatching { graph.youTube.searchSuggestions(q) }.getOrDefault(emptyList())
+    val suggestions: StateFlow<List<String>> =
+        query
+            .debounce(250)
+            .distinctUntilChanged()
+            .mapLatest { q ->
+                if (q.length < 2) {
+                    emptyList()
+                } else {
+                    runCatching { graph.youTube.searchSuggestions(q) }.getOrDefault(emptyList())
+                }
+            }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val results =
+        Paged<Item>(viewModelScope, ::itemKey) { continuation ->
+            val q = submitted.value ?: return@Paged Page(emptyList())
+            graph.youTube.search(q, filter.value, continuation)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val results = Paged<Item>(viewModelScope, ::itemKey) { continuation ->
-        val q = submitted.value ?: return@Paged Page(emptyList())
-        graph.youTube.search(q, filter.value, continuation)
-    }
 
     init {
         if (submitted.value != null) results.load()
@@ -152,45 +161,49 @@ fun SearchScreen(initialQuery: String?) {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                navigationIcon = {
-                    IconButton(onClick = { if (editing && submitted != null) editing = false else nav.back() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
-                    }
-                },
-                title = {
-                    TextField(
-                        value = query,
-                        onValueChange = {
-                            vm.query.value = it
-                            editing = true
-                        },
-                        placeholder = { Text("Search YouTube") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .focusRequester(focus)
-                            .clickable { editing = true },
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                        keyboardActions = KeyboardActions(onSearch = { go(query) }),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = Color.Transparent,
-                            unfocusedContainerColor = Color.Transparent,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent,
-                        ),
-                        trailingIcon = {
-                            if (query.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    vm.query.value = ""
-                                    vm.clearSubmitted()
-                                    editing = true
-                                }) { Icon(Icons.Default.Clear, "Clear") }
-                            }
-                        },
-                    )
-                },
-            )
+            Column {
+                TopAppBar(
+                    navigationIcon = {
+                        IconButton(onClick = { if (editing && submitted != null) editing = false else nav.back() }) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back")
+                        }
+                    },
+                    title = {
+                        TextField(
+                            value = query,
+                            onValueChange = {
+                                vm.query.value = it
+                                editing = true
+                            },
+                            placeholder = { Text("Search YouTube") },
+                            singleLine = true,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(focus)
+                                    .clickable { editing = true },
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = { go(query) }),
+                            colors =
+                                TextFieldDefaults.colors(
+                                    focusedContainerColor = Color.Transparent,
+                                    unfocusedContainerColor = Color.Transparent,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent,
+                                ),
+                            trailingIcon = {
+                                if (query.isNotEmpty()) {
+                                    IconButton(onClick = {
+                                        vm.query.value = ""
+                                        vm.clearSubmitted()
+                                        editing = true
+                                    }) { Icon(Icons.Default.Clear, "Clear") }
+                                }
+                            },
+                        )
+                    },
+                )
+            }
         },
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
@@ -201,9 +214,12 @@ fun SearchScreen(initialQuery: String?) {
                         ListItem(
                             headlineContent = { Text(s) },
                             leadingContent = { Icon(if (query.isBlank()) Icons.Default.History else Icons.Default.Search, null) },
-                            trailingContent = if (query.isBlank()) {
-                                { IconButton(onClick = { vm.removeRecent(s) }) { Icon(Icons.Default.Clear, "Remove") } }
-                            } else null,
+                            trailingContent =
+                                if (query.isBlank()) {
+                                    { IconButton(onClick = { vm.removeRecent(s) }) { Icon(Icons.Default.Clear, "Remove") } }
+                                } else {
+                                    null
+                                },
                             modifier = Modifier.clickable { go(s) },
                         )
                     }
@@ -228,7 +244,10 @@ fun SearchScreen(initialQuery: String?) {
 }
 
 @Composable
-private fun FilterChips(filter: SearchFilter, onChange: (SearchFilter) -> Unit) {
+private fun FilterChips(
+    filter: SearchFilter,
+    onChange: (SearchFilter) -> Unit,
+) {
     LazyRow(
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -273,14 +292,26 @@ private fun FilterChips(filter: SearchFilter, onChange: (SearchFilter) -> Unit) 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun <E> EnumChip(label: String, selected: E?, options: List<E>, name: (E) -> String, onSelect: (E?) -> Unit) {
+private fun <E> EnumChip(
+    label: String,
+    selected: E?,
+    options: List<E>,
+    name: (E) -> String,
+    onSelect: (E?) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Row {
         FilterChip(selected = selected != null, onClick = { open = true }, label = { Text(selected?.let(name) ?: label) })
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Any", style = MaterialTheme.typography.bodyMedium) }, onClick = { onSelect(null); open = false })
+            DropdownMenuItem(text = { Text("Any", style = MaterialTheme.typography.bodyMedium) }, onClick = {
+                onSelect(null)
+                open = false
+            })
             options.forEach { o ->
-                DropdownMenuItem(text = { Text(name(o)) }, onClick = { onSelect(o); open = false })
+                DropdownMenuItem(text = { Text(name(o)) }, onClick = {
+                    onSelect(o)
+                    open = false
+                })
             }
         }
     }

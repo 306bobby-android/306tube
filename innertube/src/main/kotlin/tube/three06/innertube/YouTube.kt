@@ -52,7 +52,10 @@ interface YouTube {
         continuation: String? = null,
     ): ChannelPage
 
-    suspend fun playlist(playlistId: String, continuation: String? = null): PlaylistPage
+    suspend fun playlist(
+        playlistId: String,
+        continuation: String? = null,
+    ): PlaylistPage
 
     suspend fun resolve(url: String): Endpoint
 
@@ -78,9 +81,15 @@ interface YouTube {
 
     suspend fun accounts(): List<AccountIdentity> = emptyList()
 
-    suspend fun setLike(videoId: String, status: LikeStatus)
+    suspend fun setLike(
+        videoId: String,
+        status: LikeStatus,
+    )
 
-    suspend fun subscribe(channelId: String, subscribed: Boolean)
+    suspend fun subscribe(
+        channelId: String,
+        subscribed: Boolean,
+    )
 
     suspend fun createPlaylist(
         title: String,
@@ -90,9 +99,21 @@ interface YouTube {
 
     suspend fun deletePlaylist(playlistId: String)
 
-    suspend fun addToPlaylist(playlistId: String, videoId: String)
+    suspend fun addToPlaylist(
+        playlistId: String,
+        videoId: String,
+    )
 
-    suspend fun removeFromPlaylist(playlistId: String, videoId: String, setVideoId: String? = null)
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        videoId: String,
+        setVideoId: String? = null,
+    )
+
+    suspend fun removeFromPlaylist(
+        playlistId: String,
+        entries: List<Pair<String, String>>,
+    )
 
     suspend fun addToWatchLater(videoId: String) = addToPlaylist("WL", videoId)
 

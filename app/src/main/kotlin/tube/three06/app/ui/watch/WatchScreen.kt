@@ -6,16 +6,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,6 +65,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -75,8 +77,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import tube.three06.app.ui.common.Avatar
 import tube.three06.app.ui.common.ErrorBox
 import tube.three06.app.ui.common.ItemView
@@ -86,16 +86,16 @@ import tube.three06.app.ui.common.LoadingBox
 import tube.three06.app.ui.common.LoadingRow
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
-import tube.three06.app.ui.common.LocalWide
-import tube.three06.app.ui.common.focusHighlight
 import tube.three06.app.ui.common.LocalMessages
 import tube.three06.app.ui.common.LocalNavigator
 import tube.three06.app.ui.common.LocalPlay
 import tube.three06.app.ui.common.LocalVideoMenu
+import tube.three06.app.ui.common.LocalWide
 import tube.three06.app.ui.common.Thumb
 import tube.three06.app.ui.common.TubeSheet
 import tube.three06.app.ui.common.VideoRow
 import tube.three06.app.ui.common.avatarUrl
+import tube.three06.app.ui.common.focusHighlight
 import tube.three06.app.ui.common.formatCount
 import tube.three06.app.ui.common.formatDuration
 import tube.three06.app.ui.common.formatMillis
@@ -118,9 +118,14 @@ private enum class Sheet { DESCRIPTION, COMMENTS, QUEUE }
 
 /** [player] is placed by this layout: above the list, or above the left column on a wide window. */
 @Composable
-fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Composable (Modifier) -> Unit) {
+fun WatchDetails(
+    vm: WatchViewModel,
+    modifier: Modifier = Modifier,
+    player: @Composable (Modifier) -> Unit,
+) {
     val graph = LocalGraph.current
-    val playerState by vm.playerState.collectAsStateWithLifecycle()
+    val currentVideo by vm.currentVideo.collectAsStateWithLifecycle()
+    val autoplay by vm.autoplay.collectAsStateWithLifecycle()
     val queue by vm.queue.collectAsStateWithLifecycle()
     val details by vm.details.collectAsStateWithLifecycle()
     val ryd by vm.ryd.collectAsStateWithLifecycle()
@@ -140,22 +145,31 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
     val context = LocalContext.current
     var sheet by rememberSaveable { mutableStateOf<Sheet?>(null) }
 
-    val current = playerState.current ?: return
+    val current = currentVideo ?: return
     val d = (details as? Load.Ready)?.value
     val title = d?.title ?: current.title
     var showOriginalTitle by remember { mutableStateOf(false) }
     val shownTitle = branding?.title?.takeIf { !showOriginalTitle } ?: title
 
     when (sheet) {
-        Sheet.DESCRIPTION -> d?.let {
-            DescriptionSheet(
-                d = it,
-                onSeek = { seconds -> graph.player.seekTo(seconds * 1000) },
-                onDismiss = { sheet = null },
-            )
+        Sheet.DESCRIPTION -> {
+            d?.let {
+                DescriptionSheet(
+                    d = it,
+                    onSeek = { seconds -> graph.player.seekTo(seconds * 1000) },
+                    onDismiss = { sheet = null },
+                )
+            }
         }
-        Sheet.COMMENTS -> CommentsSheet(vm) { sheet = null }
-        Sheet.QUEUE -> QueueSheet(vm) { sheet = null }
+
+        Sheet.COMMENTS -> {
+            CommentsSheet(vm) { sheet = null }
+        }
+
+        Sheet.QUEUE -> {
+            QueueSheet(vm) { sheet = null }
+        }
+
         null -> {}
     }
 
@@ -180,9 +194,10 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
             if (d?.commentsContinuation != null) vm.loadComments()
         }
     }
-    val listPadding = PaddingValues(
-        bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
-    )
+    val listPadding =
+        PaddingValues(
+            bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+        )
 
     val main: LazyListScope.() -> Unit = {
         item("title") {
@@ -198,10 +213,11 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                         Icon(
                             Icons.Default.SwapHoriz,
                             contentDescription = if (showOriginalTitle) "Show DeArrow title" else "Show original title",
-                            modifier = Modifier
-                                .padding(start = 6.dp, top = 2.dp)
-                                .size(20.dp)
-                                .clickable { showOriginalTitle = !showOriginalTitle },
+                            modifier =
+                                Modifier
+                                    .padding(start = 6.dp, top = 2.dp)
+                                    .size(20.dp)
+                                    .clickable { showOriginalTitle = !showOriginalTitle },
                             tint = MaterialTheme.colorScheme.primary,
                         )
                     }
@@ -352,7 +368,10 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
 
         item("description") {
             when (val load = details) {
-                null, Load.Loading -> LoadingRow()
+                null, Load.Loading -> {
+                    LoadingRow()
+                }
+
                 is Load.Error -> {
                     val saved = savedDescription
                     if (saved != null) {
@@ -380,42 +399,45 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                         ) { vm.load() }
                     }
                 }
-                is Load.Ready -> Card(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp)
-                        .clickable { sheet = Sheet.DESCRIPTION },
-                ) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(
-                            load.value.description.ifBlank { "No description" },
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        if (load.value.chapters.isNotEmpty()) {
+
+                is Load.Ready -> {
+                    Card(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp)
+                            .clickable { sheet = Sheet.DESCRIPTION },
+                    ) {
+                        Column(Modifier.padding(12.dp)) {
                             Text(
-                                "${load.value.chapters.size} chapters",
-                                modifier = Modifier.padding(top = 4.dp),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.labelSmall,
+                                load.value.description.ifBlank { "No description" },
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
                             )
-                        }
-                        Row(
-                            Modifier.padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                "...more",
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                            Icon(
-                                Icons.Default.ExpandMore,
-                                contentDescription = null,
-                                modifier = Modifier.height(16.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (load.value.chapters.isNotEmpty()) {
+                                Text(
+                                    "${load.value.chapters.size} chapters",
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
+                            Row(
+                                Modifier.padding(top = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    "...more",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                                Icon(
+                                    Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    modifier = Modifier.height(16.dp),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                 }
@@ -436,10 +458,17 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
             }
             when {
                 d.commentsContinuation == null -> {}
-                comments.error != null && comments.items.isEmpty() -> item("comments-error") {
-                    ErrorBox(comments.error!!, Modifier.fillMaxWidth().height(120.dp), vm.comments::load)
+
+                comments.error != null && comments.items.isEmpty() -> {
+                    item("comments-error") {
+                        ErrorBox(comments.error!!, Modifier.fillMaxWidth().height(120.dp), vm.comments::load)
+                    }
                 }
-                comments.items.isEmpty() && !comments.isEmpty -> item("comments-loading") { LoadingRow() }
+
+                comments.items.isEmpty() && !comments.isEmpty -> {
+                    item("comments-loading") { LoadingRow() }
+                }
+
                 else -> {
                     itemsIndexed(comments.items, key = { _, c -> "comment:${c.id}" }) { _, c ->
                         CommentRow(c, replies[c.id], onLoadReplies = { vm.loadReplies(c) })
@@ -482,7 +511,6 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                 }
             }
         }
-
     }
 
     val side: LazyListScope.() -> Unit = {
@@ -503,11 +531,12 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                                 if (queue.items.size > 1) "Queue" else d?.playlistPanel?.title ?: "Playlist",
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            val index = if (queue.items.size > 1) {
-                                queue.currentIndex
-                            } else {
-                                d?.playlistPanel?.currentIndex ?: 0
-                            }
+                            val index =
+                                if (queue.items.size > 1) {
+                                    queue.currentIndex
+                                } else {
+                                    d?.playlistPanel?.currentIndex ?: 0
+                                }
                             Text(
                                 "${index + 1} / ${panel.size}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -552,7 +581,7 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                 Text("Up next", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
                 Text("Autoplay", style = MaterialTheme.typography.labelMedium)
                 Switch(
-                    checked = playerState.autoplay,
+                    checked = autoplay,
                     onCheckedChange = vm::setAutoplay,
                     modifier = Modifier.padding(start = 8.dp),
                 )
@@ -565,9 +594,18 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
             } else {
                 ItemView(item, onClick = { clicked ->
                     when (clicked) {
-                        is Video -> play.play(clicked, source = WatchEvent.Source.RELATED)
-                        is Channel -> navigator.openChannel(clicked.id)
-                        is Playlist -> navigator.openPlaylist(clicked.id)
+                        is Video -> {
+                            play.play(clicked, source = WatchEvent.Source.RELATED)
+                        }
+
+                        is Channel -> {
+                            navigator.openChannel(clicked.id)
+                        }
+
+                        is Playlist -> {
+                            navigator.openPlaylist(clicked.id)
+                        }
+
                         else -> {}
                     }
                 })
@@ -610,7 +648,11 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
 }
 
 @Composable
-private fun DescriptionSheet(d: VideoDetails, onSeek: (Long) -> Unit, onDismiss: () -> Unit) {
+private fun DescriptionSheet(
+    d: VideoDetails,
+    onSeek: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
     TubeSheet(onDismiss) {
         LazyColumn(
             modifier = Modifier.fillMaxHeight(0.85f),
@@ -646,8 +688,7 @@ private fun DescriptionSheet(d: VideoDetails, onSeek: (Long) -> Unit, onDismiss:
                             .clickable {
                                 onSeek(chapter.startSeconds)
                                 onDismiss()
-                            }
-                            .padding(vertical = 6.dp),
+                            }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (chapter.thumbnails.isNotEmpty()) {
@@ -705,7 +746,10 @@ private fun DescriptionSheet(d: VideoDetails, onSeek: (Long) -> Unit, onDismiss:
 }
 
 @Composable
-private fun CommentsSheet(vm: WatchViewModel, onDismiss: () -> Unit) {
+private fun CommentsSheet(
+    vm: WatchViewModel,
+    onDismiss: () -> Unit,
+) {
     TubeSheet(onDismiss) {
         CommentsList(vm, Modifier.fillMaxHeight(0.85f))
     }
@@ -713,7 +757,11 @@ private fun CommentsSheet(vm: WatchViewModel, onDismiss: () -> Unit) {
 
 /** [firstFocus] is attached to the first comment and focused once comments arrive (TV panel). */
 @Composable
-fun CommentsList(vm: WatchViewModel, modifier: Modifier = Modifier, firstFocus: FocusRequester? = null) {
+fun CommentsList(
+    vm: WatchViewModel,
+    modifier: Modifier = Modifier,
+    firstFocus: FocusRequester? = null,
+) {
     val state by vm.comments.state.collectAsStateWithLifecycle()
     val replies by vm.replies.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { vm.loadComments() }
@@ -724,35 +772,46 @@ fun CommentsList(vm: WatchViewModel, modifier: Modifier = Modifier, firstFocus: 
     }
     Box(modifier) {
         when {
-            state.loading && state.items.isEmpty() -> LoadingBox()
-            state.error != null && state.items.isEmpty() -> ErrorBox(state.error!!, onRetry = vm.comments::load)
-            state.isEmpty -> Text("No comments yet", modifier = Modifier.align(Alignment.Center))
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-                item {
-                    Text(
-                        "Comments",
-                        modifier = Modifier.padding(16.dp),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
-                itemsIndexed(state.items, key = { _, c -> c.id }) { index, c ->
-                    CommentRow(
-                        c,
-                        replies[c.id],
-                        onLoadReplies = { vm.loadReplies(c) },
-                        modifier = if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
-                    )
-                }
-                if (state.continuation != null) {
-                    item("more") {
-                        if (state.loadingMore) {
-                            LoadingRow()
-                        } else {
-                            TextButton(
-                                onClick = vm.comments::loadMore,
-                                modifier = Modifier.fillMaxWidth().focusHighlight(color = MaterialTheme.colorScheme.onSurface),
-                            ) {
-                                Text("Load more")
+            state.loading && state.items.isEmpty() -> {
+                LoadingBox()
+            }
+
+            state.error != null && state.items.isEmpty() -> {
+                ErrorBox(state.error!!, onRetry = vm.comments::load)
+            }
+
+            state.isEmpty -> {
+                Text("No comments yet", modifier = Modifier.align(Alignment.Center))
+            }
+
+            else -> {
+                LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                    item {
+                        Text(
+                            "Comments",
+                            modifier = Modifier.padding(16.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                    }
+                    itemsIndexed(state.items, key = { _, c -> c.id }) { index, c ->
+                        CommentRow(
+                            c,
+                            replies[c.id],
+                            onLoadReplies = { vm.loadReplies(c) },
+                            modifier = if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
+                        )
+                    }
+                    if (state.continuation != null) {
+                        item("more") {
+                            if (state.loadingMore) {
+                                LoadingRow()
+                            } else {
+                                TextButton(
+                                    onClick = vm.comments::loadMore,
+                                    modifier = Modifier.fillMaxWidth().focusHighlight(color = MaterialTheme.colorScheme.onSurface),
+                                ) {
+                                    Text("Load more")
+                                }
                             }
                         }
                     }
@@ -795,11 +854,12 @@ private fun CommentRow(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         c.author.name,
-                        color = if (c.byOwner) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        color =
+                            if (c.byOwner) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
                         style = MaterialTheme.typography.labelMedium,
                     )
                     c.publishedText?.let {
@@ -870,7 +930,11 @@ private fun CommentRow(
 }
 
 @Composable
-private fun CommentText(text: String, mentionChannelId: String?, onMention: (String) -> Unit) {
+private fun CommentText(
+    text: String,
+    mentionChannelId: String?,
+    onMention: (String) -> Unit,
+) {
     val mention = leadingMention(text)
     if (mention == null) {
         Text(text, style = MaterialTheme.typography.bodyMedium)
@@ -878,10 +942,11 @@ private fun CommentText(text: String, mentionChannelId: String?, onMention: (Str
     }
     val end = text.length - text.trimStart().length + mention.length
     val primary = MaterialTheme.colorScheme.primary
-    val annotated = buildAnnotatedString {
-        withStyle(SpanStyle(color = primary)) { append(text.substring(0, end)) }
-        append(text.substring(end))
-    }
+    val annotated =
+        buildAnnotatedString {
+            withStyle(SpanStyle(color = primary)) { append(text.substring(0, end)) }
+            append(text.substring(end))
+        }
     ClickableText(
         annotated,
         style = MaterialTheme.typography.bodyMedium.copy(color = LocalContentColor.current),
@@ -891,16 +956,24 @@ private fun CommentText(text: String, mentionChannelId: String?, onMention: (Str
     )
 }
 
-private class ThreadedReply(val comment: Comment, val depth: Int, val mentionTarget: ChannelRef?)
+private class ThreadedReply(
+    val comment: Comment,
+    val depth: Int,
+    val mentionTarget: ChannelRef?,
+)
 
-private fun threadReplies(root: Comment, replies: List<Comment>): List<ThreadedReply> {
+private fun threadReplies(
+    root: Comment,
+    replies: List<Comment>,
+): List<ThreadedReply> {
     val byHandle = HashMap<String, Int>()
     val out = ArrayList<ThreadedReply>(replies.size)
     replies.forEachIndexed { i, reply ->
         val mention = leadingMention(reply.text)?.lowercase()
         val parent = mention?.let { byHandle[it] }?.let { replies[it] }
-        val target = parent?.author
-            ?: root.author.takeIf { mention != null && it.handle?.lowercase() == mention }
+        val target =
+            parent?.author
+                ?: root.author.takeIf { mention != null && it.handle?.lowercase() == mention }
         out.add(ThreadedReply(reply, if (parent != null) 1 else 0, target))
         reply.author.handle?.let { byHandle[it.lowercase()] = i }
     }
@@ -915,7 +988,10 @@ private fun leadingMention(text: String): String? {
 }
 
 @Composable
-private fun QueueSheet(vm: WatchViewModel, onDismiss: () -> Unit) {
+private fun QueueSheet(
+    vm: WatchViewModel,
+    onDismiss: () -> Unit,
+) {
     val graph = LocalGraph.current
     val queue by vm.queue.collectAsStateWithLifecycle()
     TubeSheet(onDismiss) {
@@ -974,13 +1050,15 @@ private fun QueueSheet(vm: WatchViewModel, onDismiss: () -> Unit) {
                             }
                         }
                     },
-                    colors = ListItemDefaults.colors(
-                        containerColor = if (index == queue.currentIndex) {
-                            MaterialTheme.colorScheme.surfaceVariant
-                        } else {
-                            MaterialTheme.colorScheme.surface
-                        },
-                    ),
+                    colors =
+                        ListItemDefaults.colors(
+                            containerColor =
+                                if (index == queue.currentIndex) {
+                                    MaterialTheme.colorScheme.surfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.surface
+                                },
+                        ),
                 )
             }
         }

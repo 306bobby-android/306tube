@@ -1,5 +1,6 @@
 package tube.three06.app.ui.nav
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
@@ -16,6 +17,7 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -26,7 +28,9 @@ import tube.three06.app.ui.common.LocalNavigator
 
 interface ShellActions {
     fun openAccounts()
+
     fun openCast()
+
     val casting: Boolean
 }
 
@@ -45,29 +49,31 @@ fun TubeTopBar(
     val navigator = LocalNavigator.current
     val shell = LocalShell.current
     val account by graph.accounts.active.collectAsStateWithLifecycle()
-    TopAppBar(
-        title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        navigationIcon = {
-            if (showBack) IconButton(onClick = { navigator.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-        },
-        actions = {
-            actions()
-            if (!LocalIsTv.current) {
-                IconButton(onClick = { shell.openCast() }) {
-                    Icon(if (shell.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast")
+    Column {
+        TopAppBar(
+            title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            navigationIcon = {
+                if (showBack) IconButton(onClick = { navigator.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+            },
+            actions = {
+                actions()
+                if (!LocalIsTv.current) {
+                    IconButton(onClick = { shell.openCast() }) {
+                        Icon(if (shell.casting) Icons.Default.CastConnected else Icons.Default.Cast, "Cast")
+                    }
                 }
-            }
-            if (showSearch) IconButton(onClick = { navigator.openSearch() }) { Icon(Icons.Default.Search, "Search") }
-            IconButton(onClick = { navigator.openSettings() }) { Icon(Icons.Default.Settings, "Settings") }
-            IconButton(onClick = { shell.openAccounts() }) {
-                val avatar = account?.avatarUrl
-                if (avatar != null) {
-                    Avatar(avatar, 28.dp)
-                } else {
-                    Icon(Icons.Default.AccountCircle, "Account")
+                if (showSearch) IconButton(onClick = { navigator.openSearch() }) { Icon(Icons.Default.Search, "Search") }
+                IconButton(onClick = { navigator.openSettings() }) { Icon(Icons.Default.Settings, "Settings") }
+                IconButton(onClick = { shell.openAccounts() }) {
+                    val avatar = account?.avatarUrl
+                    if (avatar != null) {
+                        Avatar(avatar, 28.dp)
+                    } else {
+                        Icon(Icons.Default.AccountCircle, "Account")
+                    }
                 }
-            }
-        },
-        scrollBehavior = scrollBehavior,
-    )
+            },
+            scrollBehavior = scrollBehavior,
+        )
+    }
 }

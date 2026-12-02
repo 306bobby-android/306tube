@@ -100,4 +100,6 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.serialization.json)
     implementation(libs.youtubedl)
+
+    testImplementation("junit:junit:4.13.2")
 }

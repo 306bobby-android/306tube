@@ -26,27 +26,31 @@ enum class ResumeMode { ALWAYS, ASK, NEVER }
 
 enum class StreamResolverChoice { YTDLP, EXTRACTOR }
 
-object SponsorBlockCategories {
-    val ALL: List<Pair<String, String>> = listOf(
-        "sponsor" to "Sponsor",
-        "selfpromo" to "Unpaid / self promotion",
-        "interaction" to "Interaction reminder",
-        "intro" to "Intermission / intro",
-        "outro" to "Endcards / credits",
-        "preview" to "Preview / recap",
-        "music_offtopic" to "Non-music section",
-        "filler" to "Filler tangent",
-    )
+enum class SessionTimerSize { SMALL, MEDIUM, LARGE }
 
-    val DEFAULT: Set<String> = setOf(
-        "sponsor",
-        "selfpromo",
-        "interaction",
-        "intro",
-        "outro",
-        "preview",
-        "music_offtopic",
-    )
+object SponsorBlockCategories {
+    val ALL: List<Pair<String, String>> =
+        listOf(
+            "sponsor" to "Sponsor",
+            "selfpromo" to "Unpaid / self promotion",
+            "interaction" to "Interaction reminder",
+            "intro" to "Intermission / intro",
+            "outro" to "Endcards / credits",
+            "preview" to "Preview / recap",
+            "music_offtopic" to "Non-music section",
+            "filler" to "Filler tangent",
+        )
+
+    val DEFAULT: Set<String> =
+        setOf(
+            "sponsor",
+            "selfpromo",
+            "interaction",
+            "intro",
+            "outro",
+            "preview",
+            "music_offtopic",
+        )
 }
 
 data class Settings(
@@ -58,6 +62,8 @@ data class Settings(
     val autoplayCountdownSeconds: Int = 8,
     val pictureInPicture: Boolean = true,
     val backgroundPlay: Boolean = true,
+    val sessionTimer: Boolean = true,
+    val sessionTimerSize: SessionTimerSize = SessionTimerSize.MEDIUM,
     val resume: ResumeMode = ResumeMode.ALWAYS,
     val swipeBrightness: Boolean = true,
     val swipeVolume: Boolean = true,
@@ -69,6 +75,7 @@ data class Settings(
     val resolver: StreamResolverChoice = StreamResolverChoice.EXTRACTOR,
     val playerBrightness: Float = -1f,
     val recommenderEnabled: Boolean = true,
+    val signedInRecommenderEnabled: Boolean = false,
     val sponsorBlock: Boolean = true,
     val sponsorBlockCategories: Set<String> = SponsorBlockCategories.DEFAULT,
     val deArrow: Boolean = false,
@@ -87,11 +94,17 @@ data class Settings(
     val checkForUpdates: Boolean = true,
     val lastUpdateCheck: Long = 0L,
     val skippedUpdate: String? = null,
+    val starredWatchLaterCreators: Set<String> = emptySet(),
 )
+
+internal fun Settings.useLocalRecommender(signedIn: Boolean): Boolean = if (signedIn) signedInRecommenderEnabled else recommenderEnabled
 
 private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("settings")
 
-class SettingsRepository(context: Context, scope: CoroutineScope) {
+class SettingsRepository(
+    context: Context,
+    scope: CoroutineScope,
+) {
     private val store = context.applicationContext.settingsStore
 
     private object Keys {
@@ -103,6 +116,8 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val autoplayCountdown = intPreferencesKey("autoplay_countdown")
         val pip = booleanPreferencesKey("pip")
         val backgroundPlay = booleanPreferencesKey("background_play")
+        val sessionTimer = booleanPreferencesKey("session_timer")
+        val sessionTimerSize = stringPreferencesKey("session_timer_size")
         val resume = stringPreferencesKey("resume")
         val swipeBrightness = booleanPreferencesKey("swipe_brightness")
         val swipeVolume = booleanPreferencesKey("swipe_volume")
@@ -114,6 +129,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val resolver = stringPreferencesKey("stream_resolver")
         val playerBrightness = floatPreferencesKey("player_brightness")
         val recommender = booleanPreferencesKey("recommender")
+        val signedInRecommender = booleanPreferencesKey("signed_in_recommender")
         val sponsorBlock = booleanPreferencesKey("sponsorblock")
         val sbCategories = stringSetPreferencesKey("sponsorblock_categories")
         val deArrow = booleanPreferencesKey("dearrow")
@@ -132,6 +148,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val checkForUpdates = booleanPreferencesKey("check_for_updates")
         val lastUpdateCheck = longPreferencesKey("last_update_check")
         val skippedUpdate = stringPreferencesKey("skipped_update")
+        val starredWatchLaterCreators = stringSetPreferencesKey("starred_watch_later_creators")
     }
 
     val flow: Flow<Settings> = store.data.map { decode(it) }
@@ -147,6 +164,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             autoplayCountdownSeconds = p[Keys.autoplayCountdown] ?: d.autoplayCountdownSeconds,
             pictureInPicture = p[Keys.pip] ?: d.pictureInPicture,
             backgroundPlay = p[Keys.backgroundPlay] ?: d.backgroundPlay,
+            sessionTimer = p[Keys.sessionTimer] ?: d.sessionTimer,
+            sessionTimerSize =
+                p[Keys.sessionTimerSize]?.let { runCatching { SessionTimerSize.valueOf(it) }.getOrNull() } ?: d.sessionTimerSize,
             resume = p[Keys.resume]?.let { runCatching { ResumeMode.valueOf(it) }.getOrNull() } ?: d.resume,
             swipeBrightness = p[Keys.swipeBrightness] ?: d.swipeBrightness,
             swipeVolume = p[Keys.swipeVolume] ?: d.swipeVolume,
@@ -155,10 +175,12 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             swipeHaptics = p[Keys.swipeHaptics] ?: d.swipeHaptics,
             downloadsWifiOnly = p[Keys.downloadsWifiOnly] ?: d.downloadsWifiOnly,
             ytDlpSetupDone = p[Keys.ytDlpSetupDone] ?: d.ytDlpSetupDone,
-            resolver = p[Keys.resolver]?.let { runCatching { StreamResolverChoice.valueOf(it) }.getOrNull() }
-                ?: d.resolver,
+            resolver =
+                p[Keys.resolver]?.let { runCatching { StreamResolverChoice.valueOf(it) }.getOrNull() }
+                    ?: d.resolver,
             playerBrightness = p[Keys.playerBrightness] ?: d.playerBrightness,
             recommenderEnabled = p[Keys.recommender] ?: d.recommenderEnabled,
+            signedInRecommenderEnabled = p[Keys.signedInRecommender] ?: d.signedInRecommenderEnabled,
             sponsorBlock = p[Keys.sponsorBlock] ?: d.sponsorBlock,
             sponsorBlockCategories = p[Keys.sbCategories] ?: d.sponsorBlockCategories,
             deArrow = p[Keys.deArrow] ?: d.deArrow,
@@ -177,6 +199,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             checkForUpdates = p[Keys.checkForUpdates] ?: d.checkForUpdates,
             lastUpdateCheck = p[Keys.lastUpdateCheck] ?: d.lastUpdateCheck,
             skippedUpdate = p[Keys.skippedUpdate],
+            starredWatchLaterCreators = p[Keys.starredWatchLaterCreators] ?: d.starredWatchLaterCreators,
         )
     }
 
@@ -196,10 +219,13 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.autoplayCountdown] = s.autoplayCountdownSeconds
             p[Keys.pip] = s.pictureInPicture
             p[Keys.backgroundPlay] = s.backgroundPlay
+            p[Keys.sessionTimer] = s.sessionTimer
+            p[Keys.sessionTimerSize] = s.sessionTimerSize.name
             p[Keys.castInBackground] = s.castInBackground
             p[Keys.checkForUpdates] = s.checkForUpdates
             p[Keys.lastUpdateCheck] = s.lastUpdateCheck
             if (s.skippedUpdate != null) p[Keys.skippedUpdate] = s.skippedUpdate else p.remove(Keys.skippedUpdate)
+            p[Keys.starredWatchLaterCreators] = s.starredWatchLaterCreators
             p[Keys.resume] = s.resume.name
             p[Keys.swipeBrightness] = s.swipeBrightness
             p[Keys.swipeVolume] = s.swipeVolume
@@ -211,6 +237,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.resolver] = s.resolver.name
             p[Keys.playerBrightness] = s.playerBrightness
             p[Keys.recommender] = s.recommenderEnabled
+            p[Keys.signedInRecommender] = s.signedInRecommenderEnabled
             p[Keys.sponsorBlock] = s.sponsorBlock
             p[Keys.sbCategories] = s.sponsorBlockCategories
             p[Keys.deArrow] = s.deArrow

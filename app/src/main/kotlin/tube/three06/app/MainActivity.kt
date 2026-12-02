@@ -17,6 +17,7 @@ import tube.three06.player.Playback
 class MainActivity : ComponentActivity() {
     private val graph: AppGraph get() = (application as App).graph
     private val pendingIntent = MutableStateFlow<Intent?>(null)
+    private var audioOnlyBeforeBackground: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,6 +31,10 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Playback.ensureService(this)
+        audioOnlyBeforeBackground?.let {
+            graph.player.setAudioOnly(it)
+            audioOnlyBeforeBackground = null
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -47,9 +52,11 @@ class MainActivity : ComponentActivity() {
 
     private fun enterPip() {
         if (graph.player.state.value.current == null) return
-        val params = PictureInPictureParams.Builder()
-            .setAspectRatio(Rational(16, 9))
-            .build()
+        val params =
+            PictureInPictureParams
+                .Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
         runCatching { enterPictureInPictureMode(params) }
     }
 
@@ -63,7 +70,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         graph.overlay.inPip.value = isInPictureInPictureMode
         // Closing the window stops the activity first; expanding it leaves it started.
@@ -72,7 +82,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode && !graph.settings.current.backgroundPlay) graph.player.pause()
+        if (!isInPictureInPictureMode && graph.player.state.value.current != null) {
+            if (!graph.settings.current.backgroundPlay) {
+                graph.player.pause()
+            } else if (audioOnlyBeforeBackground == null) {
+                audioOnlyBeforeBackground = graph.player.state.value.audioOnly
+                graph.player.setAudioOnly(true)
+            }
+        }
     }
 
     companion object {
