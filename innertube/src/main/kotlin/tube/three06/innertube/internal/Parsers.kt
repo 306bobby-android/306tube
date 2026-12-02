@@ -904,6 +904,7 @@ private fun commentFromEntities(vm: JsonElement, entities: Map<String, JsonEleme
         pinned = properties["pinnedText"] != null || payload["pinnedText"] != null,
         hearted = toolbarState["heartState"].str == "TOOLBAR_HEART_STATE_HEARTED",
         byOwner = author["isCreator"].bool == true,
+        links = parseTextLinks(properties["content"]["commandRuns"]),
     )
 }
 

@@ -131,6 +131,7 @@ data class Comment(
     val pinned: Boolean = false,
     val hearted: Boolean = false,
     val byOwner: Boolean = false,
+    val links: List<TextLink> = emptyList(),
 )
 
 enum class CommentSort { TOP, NEWEST }

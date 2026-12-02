@@ -20,13 +20,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.ClickableText
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -49,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
@@ -66,11 +65,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
@@ -106,8 +102,8 @@ import tube.three06.app.ui.common.shareVideo
 import tube.three06.app.ui.common.thumbnailUrl
 import tube.three06.app.ui.nav.LocalShell
 import tube.three06.innertube.model.Channel
-import tube.three06.innertube.model.ChannelRef
 import tube.three06.innertube.model.Comment
+import tube.three06.innertube.model.LinkTarget
 import tube.three06.innertube.model.LikeStatus
 import tube.three06.innertube.model.Playlist
 import tube.three06.innertube.model.Video
@@ -161,16 +157,7 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
 
     val listState = rememberLazyListState()
     val sideState = rememberLazyListState()
-    LaunchedEffect(listState, sideState) {
-        snapshotFlow { listState.isScrollInProgress || sideState.isScrollInProgress }.collectLatest { scrolling ->
-            if (scrolling) {
-                graph.player.holdUpNext(true)
-            } else {
-                delay(5000)
-                graph.player.holdUpNext(false)
-            }
-        }
-    }
+    HoldUpNextWhileScrolling(listState, sideState)
 
     val wide = LocalWide.current
     val comments by vm.comments.state.collectAsStateWithLifecycle()
@@ -442,7 +429,13 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                 comments.items.isEmpty() && !comments.isEmpty -> item("comments-loading") { LoadingRow() }
                 else -> {
                     itemsIndexed(comments.items, key = { _, c -> "comment:${c.id}" }) { _, c ->
-                        CommentRow(c, replies[c.id], onLoadReplies = { vm.loadReplies(c) })
+                        CommentRow(
+                            c,
+                            replies[c.id],
+                            onLoadReplies = { vm.loadReplies(c) },
+                            videoId = d.id,
+                            onSeek = { seconds -> graph.player.seekTo(seconds * 1000) },
+                        )
                     }
                     if (comments.continuation != null) {
                         item("comments-more") {
@@ -611,9 +604,12 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
 
 @Composable
 private fun DescriptionSheet(d: VideoDetails, onSeek: (Long) -> Unit, onDismiss: () -> Unit) {
+    val listState = rememberLazyListState()
+    HoldUpNextWhileScrolling(listState)
     TubeSheet(onDismiss) {
         LazyColumn(
             modifier = Modifier.fillMaxHeight(0.85f),
+            state = listState,
             contentPadding = PaddingValues(16.dp),
         ) {
             item {
@@ -716,6 +712,11 @@ private fun CommentsSheet(vm: WatchViewModel, onDismiss: () -> Unit) {
 fun CommentsList(vm: WatchViewModel, modifier: Modifier = Modifier, firstFocus: FocusRequester? = null) {
     val state by vm.comments.state.collectAsStateWithLifecycle()
     val replies by vm.replies.collectAsStateWithLifecycle()
+    val details by vm.details.collectAsStateWithLifecycle()
+    val videoId = (details as? Load.Ready)?.value?.id
+    val player = LocalGraph.current.player
+    val listState = rememberLazyListState()
+    HoldUpNextWhileScrolling(listState)
     LaunchedEffect(Unit) { vm.loadComments() }
     if (firstFocus != null) {
         LaunchedEffect(state.items.isNotEmpty()) {
@@ -727,7 +728,7 @@ fun CommentsList(vm: WatchViewModel, modifier: Modifier = Modifier, firstFocus: 
             state.loading && state.items.isEmpty() -> LoadingBox()
             state.error != null && state.items.isEmpty() -> ErrorBox(state.error!!, onRetry = vm.comments::load)
             state.isEmpty -> Text("No comments yet", modifier = Modifier.align(Alignment.Center))
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+            else -> LazyColumn(state = listState, contentPadding = PaddingValues(bottom = 24.dp)) {
                 item {
                     Text(
                         "Comments",
@@ -740,6 +741,8 @@ fun CommentsList(vm: WatchViewModel, modifier: Modifier = Modifier, firstFocus: 
                         c,
                         replies[c.id],
                         onLoadReplies = { vm.loadReplies(c) },
+                        videoId = videoId,
+                        onSeek = { seconds -> player.seekTo(seconds * 1000) },
                         modifier = if (index == 0 && firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier,
                     )
                 }
@@ -767,8 +770,9 @@ private fun CommentRow(
     c: Comment,
     replies: WatchViewModel.Replies?,
     onLoadReplies: () -> Unit,
+    videoId: String?,
+    onSeek: (Long) -> Unit,
     level: Int = 0,
-    mentionTarget: ChannelRef? = null,
     modifier: Modifier = Modifier,
 ) {
     val navigator = LocalNavigator.current
@@ -817,7 +821,7 @@ private fun CommentRow(
                         )
                     }
                 }
-                CommentText(c.text, mentionTarget?.id, navigator::openChannel)
+                LinkedText(c.text, c.links, currentVideoId = videoId, onSeek = onSeek)
                 Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Outlined.ThumbUp,
@@ -856,8 +860,8 @@ private fun CommentRow(
         }
     }
     if (replies != null) {
-        threadReplies(c, replies.items).forEach { reply ->
-            CommentRow(reply.comment, null, {}, level = reply.depth + 1, mentionTarget = reply.mentionTarget)
+        threadReplies(replies.items).forEach { reply ->
+            CommentRow(reply.comment, null, {}, videoId, onSeek, level = reply.depth + 1)
         }
         if (replies.loading) {
             LoadingRow()
@@ -869,49 +873,67 @@ private fun CommentRow(
     }
 }
 
-@Composable
-private fun CommentText(text: String, mentionChannelId: String?, onMention: (String) -> Unit) {
-    val mention = leadingMention(text)
-    if (mention == null) {
-        Text(text, style = MaterialTheme.typography.bodyMedium)
-        return
-    }
-    val end = text.length - text.trimStart().length + mention.length
-    val primary = MaterialTheme.colorScheme.primary
-    val annotated = buildAnnotatedString {
-        withStyle(SpanStyle(color = primary)) { append(text.substring(0, end)) }
-        append(text.substring(end))
-    }
-    ClickableText(
-        annotated,
-        style = MaterialTheme.typography.bodyMedium.copy(color = LocalContentColor.current),
-        onClick = { offset ->
-            if (offset < end && mentionChannelId != null) onMention(mentionChannelId)
-        },
-    )
-}
+private class ThreadedReply(val comment: Comment, val depth: Int)
 
-private class ThreadedReply(val comment: Comment, val depth: Int, val mentionTarget: ChannelRef?)
+private const val MAX_REPLY_DEPTH = 2
 
-private fun threadReplies(root: Comment, replies: List<Comment>): List<ThreadedReply> {
-    val byHandle = HashMap<String, Int>()
-    val out = ArrayList<ThreadedReply>(replies.size)
+/**
+ * Replies arrive flat and in time order; the leading @mention is the only sign of who answers
+ * whom. Each reply goes under the latest earlier reply by the channel it mentions.
+ */
+private fun threadReplies(replies: List<Comment>): List<ThreadedReply> {
+    val latestBy = HashMap<String, Int>()
+    val children = HashMap<Int, MutableList<Int>>()
     replies.forEachIndexed { i, reply ->
-        val mention = leadingMention(reply.text)?.lowercase()
-        val parent = mention?.let { byHandle[it] }?.let { replies[it] }
-        val target = parent?.author
-            ?: root.author.takeIf { mention != null && it.handle?.lowercase() == mention }
-        out.add(ThreadedReply(reply, if (parent != null) 1 else 0, target))
-        reply.author.handle?.let { byHandle[it.lowercase()] = i }
+        val parent = mentionKey(reply)?.let { latestBy[it] } ?: -1
+        children.getOrPut(parent) { ArrayList() }.add(i)
+        reply.author.id?.let { latestBy[it] = i }
+        reply.author.handle?.let { latestBy[it.lowercase()] = i }
     }
+    val out = ArrayList<ThreadedReply>(replies.size)
+    fun walk(parent: Int, depth: Int) {
+        children[parent]?.forEach { i ->
+            out.add(ThreadedReply(replies[i], depth))
+            walk(i, minOf(depth + 1, MAX_REPLY_DEPTH))
+        }
+    }
+    walk(-1, 0)
     return out
 }
 
-private fun leadingMention(text: String): String? {
-    val t = text.trimStart()
+// YouTube pads mentions with zero-width and no-break spaces.
+private fun Char.isPadding() = isWhitespace() || this == '\u200B'
+
+/** Channel id of the leading mention, or its lowercased handle when the text carries no link. */
+private fun mentionKey(c: Comment): String? {
+    val lead = c.links.minByOrNull { it.start }
+    val target = lead?.target
+    if (target is LinkTarget.Channel && c.text.take(lead.start).all { it.isPadding() }) return target.browseId
+    val t = c.text.trimStart { it.isPadding() }
     if (!t.startsWith("@")) return null
-    val token = t.takeWhile { !it.isWhitespace() }.trimEnd(',', ':', '.', '!', '?')
-    return if (token.length > 1) token else null
+    val token = t.takeWhile { !it.isPadding() }.trimEnd(',', ':', '.', '!', '?')
+    return token.takeIf { it.length > 1 }?.lowercase()
+}
+
+/** Keeps the up next countdown paused while any of [states] scrolls, and for a moment after. */
+@Composable
+private fun HoldUpNextWhileScrolling(vararg states: LazyListState) {
+    val player = LocalGraph.current.player
+    LaunchedEffect(*states) {
+        try {
+            snapshotFlow { states.any { it.isScrollInProgress } }.collectLatest { scrolling ->
+                if (scrolling) {
+                    player.holdUpNext(true)
+                } else {
+                    delay(5000)
+                    player.holdUpNext(false)
+                }
+            }
+        } finally {
+            // A sheet dismissed mid-scroll would leave the countdown held.
+            player.holdUpNext(false)
+        }
+    }
 }
 
 @Composable
