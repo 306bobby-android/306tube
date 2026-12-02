@@ -9,11 +9,15 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -51,8 +55,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import tube.three06.app.MainActivity
 import tube.three06.app.di.AppGraph
@@ -62,15 +67,15 @@ import tube.three06.app.ui.cast.CastViewModel
 import tube.three06.app.ui.channel.ChannelScreen
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
-import tube.three06.app.ui.common.LocalWide
-import tube.three06.app.ui.common.TvIndication
-import tube.three06.app.ui.common.UpdateDialog
 import tube.three06.app.ui.common.LocalMessages
 import tube.three06.app.ui.common.LocalNavigator
 import tube.three06.app.ui.common.LocalPlay
 import tube.three06.app.ui.common.LocalVideoMenu
+import tube.three06.app.ui.common.LocalWide
 import tube.three06.app.ui.common.Navigator
 import tube.three06.app.ui.common.PlayAction
+import tube.three06.app.ui.common.TvIndication
+import tube.three06.app.ui.common.UpdateDialog
 import tube.three06.app.ui.common.VideoMenuSheet
 import tube.three06.app.ui.common.describe
 import tube.three06.app.ui.home.HomeScreen
@@ -95,6 +100,7 @@ import tube.three06.innertube.model.ChannelRef
 import tube.three06.innertube.model.Endpoint
 import tube.three06.innertube.model.Video
 import tube.three06.recommend.WatchEvent
+import kotlin.math.roundToInt
 
 @Composable
 fun TubeApp(
@@ -142,55 +148,76 @@ private fun Shell(
     var castSheet by remember { mutableStateOf(false) }
     var castChoice by remember { mutableStateOf<CastChoice?>(null) }
     // While a TV is connected, picking a video asks where it should go.
-    val play = remember(launcher, castVm) {
-        object : PlayAction {
-            override fun play(video: Video, queue: List<Video>, source: WatchEvent.Source) {
-                if (castVm.connected.value) {
-                    castChoice = CastChoice(video, queue, source)
-                } else {
-                    launcher.play(video, queue, source)
+    val play =
+        remember(launcher, castVm) {
+            object : PlayAction {
+                override fun play(
+                    video: Video,
+                    queue: List<Video>,
+                    source: WatchEvent.Source,
+                ) {
+                    if (castVm.connected.value) {
+                        castChoice = CastChoice(video, queue, source)
+                    } else {
+                        launcher.play(video, queue, source)
+                    }
                 }
             }
         }
-    }
     val castConnected by castVm.connected.collectAsStateWithLifecycle()
     val inPip by graph.overlay.inPip.collectAsStateWithLifecycle()
     val fullscreen by graph.overlay.fullscreen.collectAsStateWithLifecycle()
-    val playerState by graph.player.state.collectAsStateWithLifecycle()
+    val expanded by graph.overlay.expanded.collectAsStateWithLifecycle()
+    val hasMedia by remember(graph.player) {
+        graph.player.state
+            .map { it.current != null }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(false)
 
-    val message: (String) -> Unit = remember {
-        { text -> scope.launch { snackbar.showSnackbar(text) } }
-    }
+    val message: (String) -> Unit =
+        remember {
+            { text -> scope.launch { snackbar.showSnackbar(text) } }
+        }
 
-    val navigator = remember(navController) {
-        object : Navigator {
-            override fun openChannel(idOrHandle: String) = navController.navigate(Routes.channel(idOrHandle))
-            override fun openPlaylist(playlistId: String) = navController.navigate(Routes.playlist(playlistId))
-            override fun openLocalPlaylist(id: Long) = navController.navigate(Routes.localPlaylist(id))
-            override fun openSearch(query: String?) = navController.navigate(Routes.search(query))
-            override fun openLogin() = navController.navigate(Routes.LOGIN)
-            override fun openSettings() = navController.navigate(Routes.SETTINGS)
-            override fun openHistory() = navController.navigate(Routes.HISTORY)
-            override fun openDownloads() = navController.navigate(Routes.DOWNLOADS)
-            override fun back() {
-                navController.popBackStack()
+    val navigator =
+        remember(navController) {
+            object : Navigator {
+                override fun openChannel(idOrHandle: String) = navController.navigate(Routes.channel(idOrHandle))
+
+                override fun openPlaylist(playlistId: String) = navController.navigate(Routes.playlist(playlistId))
+
+                override fun openLocalPlaylist(id: Long) = navController.navigate(Routes.localPlaylist(id))
+
+                override fun openSearch(query: String?) = navController.navigate(Routes.search(query))
+
+                override fun openLogin() = navController.navigate(Routes.LOGIN)
+
+                override fun openSettings() = navController.navigate(Routes.SETTINGS)
+
+                override fun openHistory() = navController.navigate(Routes.HISTORY)
+
+                override fun openDownloads() = navController.navigate(Routes.DOWNLOADS)
+
+                override fun back() {
+                    navController.popBackStack()
+                }
             }
         }
-    }
 
-    val shell = remember(castConnected) {
-        object : ShellActions {
-            override fun openAccounts() {
-                accountsSheet = true
+    val shell =
+        remember(castConnected) {
+            object : ShellActions {
+                override fun openAccounts() {
+                    accountsSheet = true
+                }
+
+                override fun openCast() {
+                    castSheet = true
+                }
+
+                override val casting: Boolean get() = castConnected
             }
-
-            override fun openCast() {
-                castSheet = true
-            }
-
-            override val casting: Boolean get() = castConnected
         }
-    }
 
     LaunchedEffect(navController) {
         navController.currentBackStackEntryFlow.collect { graph.overlay.collapse() }
@@ -232,8 +259,6 @@ private fun Shell(
         }
 
         var navBarHeight by remember { mutableIntStateOf(0) }
-        val hasMedia = playerState.current != null
-
         val onTab: (Tab) -> Unit = { tab ->
             navController.navigate(tab.route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
@@ -255,9 +280,10 @@ private fun Shell(
                     bottomBar = {
                         if (showBars && !isTv) {
                             NavigationBar(
-                                modifier = Modifier
-                                    .onSizeChanged { navBarHeight = it.height }
-                                    .offset { IntOffset(0, (navBarHeight * graph.overlay.progress.floatValue).roundToInt()) },
+                                modifier =
+                                    Modifier
+                                        .onSizeChanged { navBarHeight = it.height }
+                                        .offset { IntOffset(0, (navBarHeight * graph.overlay.progress.floatValue).roundToInt()) },
                             ) {
                                 tabs.forEach { tab ->
                                     val selected = isSelected(tab)
@@ -287,17 +313,26 @@ private fun Shell(
 
             if (isTv && showBars) TvRail(tabs, isSelected, onTab)
             PlayerOverlay(watchVm, if (showBars && !isTv) navBarHeight else 0, onEnterPip)
+            if (settings.sessionTimer && !inPip && route != Routes.LOGIN && (expanded || fullscreen || !isTv)) {
+                tube.three06.app.ui.common.SessionTimerChip(
+                    Modifier
+                        .align(androidx.compose.ui.Alignment.TopEnd)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                        .padding(top = 64.dp, end = 16.dp),
+                )
+            }
         }
 
         menuVideo?.let { video ->
-            val addToTv: (() -> Unit)? = if (castConnected) {
-                {
-                    castVm.addToQueue(video)
-                    message("Added to TV queue")
+            val addToTv: (() -> Unit)? =
+                if (castConnected) {
+                    {
+                        castVm.addToQueue(video)
+                        message("Added to TV queue")
+                    }
+                } else {
+                    null
                 }
-            } else {
-                null
-            }
             VideoMenuSheet(video, addToTv) { menuVideo = null }
         }
         castChoice?.let { choice ->
@@ -320,16 +355,31 @@ private fun Shell(
 
 private val Int.dp: Dp get() = Dp(toFloat())
 
-private class CastChoice(val video: Video, val queue: List<Video>, val source: WatchEvent.Source)
+private class CastChoice(
+    val video: Video,
+    val queue: List<Video>,
+    val source: WatchEvent.Source,
+)
 
 @Composable
-private fun AppNavHost(navController: NavHostController, startDestination: String, modifier: Modifier) {
+private fun AppNavHost(
+    navController: NavHostController,
+    startDestination: String,
+    modifier: Modifier,
+) {
     NavHost(navController, startDestination, modifier) {
         composable(Routes.HOME) { HomeScreen() }
         composable(Routes.SUBSCRIPTIONS) { SubscriptionsScreen() }
         composable(
             Routes.SEARCH,
-            arguments = listOf(navArgument("q") { type = NavType.StringType; nullable = true; defaultValue = null }),
+            arguments =
+                listOf(
+                    navArgument("q") {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                ),
         ) { SearchScreen(it.arguments?.getString("q")) }
         composable(Routes.LIBRARY) { LibraryScreen() }
         composable(Routes.CHANNEL) { ChannelScreen(it.arguments?.getString("id").orEmpty()) }
@@ -362,45 +412,55 @@ private fun DeepLinkHandler(
                 navigator.openDownloads()
                 return@collect
             }
-            val url = intent.data?.toString()
-                ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }
-                ?: return@collect
+            val url =
+                intent.data?.toString()
+                    ?: intent.getStringExtra(Intent.EXTRA_TEXT)?.let { Regex("https?://\\S+").find(it)?.value }
+                    ?: return@collect
             runCatching { graph.youTube.resolve(url) }
                 .onSuccess { endpoint ->
                     when (endpoint) {
                         is Endpoint.Watch -> {
-                            val details = runCatching {
-                                graph.youTube.video(endpoint.videoId, endpoint.playlistId, endpoint.index)
-                            }.getOrNull()
-                            val video = if (details != null) {
-                                Video(
-                                    id = details.id,
-                                    title = details.title,
-                                    channel = details.channel,
-                                    thumbnails = details.thumbnails,
-                                    durationSeconds = details.lengthSeconds,
-                                    viewCountText = details.viewCountText,
-                                    publishedText = details.publishedText,
-                                    isLive = details.isLive,
-                                    isUpcoming = details.isUpcoming,
-                                )
-                            } else {
-                                Video(endpoint.videoId, "", ChannelRef(null, ""))
-                            }
+                            val details =
+                                runCatching {
+                                    graph.youTube.video(endpoint.videoId, endpoint.playlistId, endpoint.index)
+                                }.getOrNull()
+                            val video =
+                                if (details != null) {
+                                    Video(
+                                        id = details.id,
+                                        title = details.title,
+                                        channel = details.channel,
+                                        thumbnails = details.thumbnails,
+                                        durationSeconds = details.lengthSeconds,
+                                        viewCountText = details.viewCountText,
+                                        publishedText = details.publishedText,
+                                        isLive = details.isLive,
+                                        isUpcoming = details.isUpcoming,
+                                    )
+                                } else {
+                                    Video(endpoint.videoId, "", ChannelRef(null, ""))
+                                }
                             val queue = details?.playlistPanel?.videos?.takeIf { it.isNotEmpty() } ?: listOf(video)
                             launcher.play(video, queue, WatchEvent.Source.EXTERNAL, endpoint.startSeconds?.let { it * 1000 })
                         }
-                        is Endpoint.Browse ->
+
+                        is Endpoint.Browse -> {
                             if (endpoint.browseId.startsWith("VL")) {
                                 navigator.openPlaylist(endpoint.browseId.removePrefix("VL"))
                             } else {
                                 navigator.openChannel(endpoint.browseId)
                             }
-                        is Endpoint.Search -> navigator.openSearch(endpoint.query)
-                        is Endpoint.Url -> message("Can't open this link in 306Tube")
+                        }
+
+                        is Endpoint.Search -> {
+                            navigator.openSearch(endpoint.query)
+                        }
+
+                        is Endpoint.Url -> {
+                            message("Can't open this link in 306Tube")
+                        }
                     }
-                }
-                .onFailure { message("Couldn't open link: ${it.describe()}") }
+                }.onFailure { message("Couldn't open link: ${it.describe()}") }
         }
     }
 }
@@ -434,12 +494,20 @@ private fun FullscreenEffect(overlay: PlayerOverlayState) {
         if (wide) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         } else if (!isTv) {
-            activity.requestedOrientation = when {
-                fullscreen && overlay.fullscreenSource == PlayerOverlayState.FullscreenSource.BUTTON ->
-                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                !fullscreen && lockPortrait -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            }
+            activity.requestedOrientation =
+                when {
+                    fullscreen && overlay.fullscreenSource == PlayerOverlayState.FullscreenSource.BUTTON -> {
+                        ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    }
+
+                    !fullscreen && lockPortrait -> {
+                        ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    }
+
+                    else -> {
+                        ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
+                }
         }
         if (fullscreen) {
             controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -453,14 +521,15 @@ private fun FullscreenEffect(overlay: PlayerOverlayState) {
     // Hold the portrait lock only until the device is physically upright (or upside down) again.
     DisposableEffect(lockPortrait) {
         if (!lockPortrait) return@DisposableEffect onDispose {}
-        val listener = object : OrientationEventListener(context) {
-            override fun onOrientationChanged(orientation: Int) {
-                if (orientation == ORIENTATION_UNKNOWN) return
-                if (orientation <= 30 || orientation >= 330 || orientation in 150..210) {
-                    overlay.lockPortrait.value = false
+        val listener =
+            object : OrientationEventListener(context) {
+                override fun onOrientationChanged(orientation: Int) {
+                    if (orientation == ORIENTATION_UNKNOWN) return
+                    if (orientation <= 30 || orientation >= 330 || orientation in 150..210) {
+                        overlay.lockPortrait.value = false
+                    }
                 }
             }
-        }
         if (listener.canDetectOrientation()) listener.enable() else overlay.lockPortrait.value = false
         onDispose { listener.disable() }
     }

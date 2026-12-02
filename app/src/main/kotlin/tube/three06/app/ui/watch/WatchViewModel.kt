@@ -2,10 +2,10 @@ package tube.three06.app.ui.watch
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import tube.three06.app.data.Settings
 import tube.three06.app.data.api.Branding
 import tube.three06.app.data.api.RydVotes
+import tube.three06.app.data.useLocalRecommender
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.Load
 import tube.three06.app.ui.common.Paged
@@ -35,14 +36,26 @@ import tube.three06.player.PlayQueue
 import tube.three06.player.PlayerState
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class WatchViewModel(private val graph: AppGraph) : ViewModel() {
-
+class WatchViewModel(
+    private val graph: AppGraph,
+) : ViewModel() {
     val playerState: StateFlow<PlayerState> = graph.player.state
+    val currentVideo: StateFlow<Video?> =
+        playerState
+            .map { it.current }
+            .distinctUntilChanged { old, new -> old?.id == new?.id }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, playerState.value.current)
+    val autoplay: StateFlow<Boolean> =
+        playerState
+            .map { it.autoplay }
+            .distinctUntilChanged()
+            .stateIn(viewModelScope, SharingStarted.Eagerly, playerState.value.autoplay)
     val queue: StateFlow<PlayQueue> = graph.player.queue
     val settings: StateFlow<Settings> = graph.settings.state
-    val signedIn: StateFlow<Boolean> = graph.session.credentials
-        .map { it.signedIn }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, graph.session.current.signedIn)
+    val signedIn: StateFlow<Boolean> =
+        graph.session.credentials
+            .map { it.signedIn }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, graph.session.current.signedIn)
 
     val details = MutableStateFlow<Load<VideoDetails>?>(null)
 
@@ -53,14 +66,16 @@ class WatchViewModel(private val graph: AppGraph) : ViewModel() {
     val likeStatus = MutableStateFlow<LikeStatus?>(null)
     private val remoteSubscribed = MutableStateFlow<Boolean?>(null)
 
-    val related: Paged<Item> = Paged(viewModelScope, ::itemKey) { c ->
-        if (c == null) Page(emptyList()) else graph.youTube.related(c)
-    }
+    val related: Paged<Item> =
+        Paged(viewModelScope, ::itemKey) { c ->
+            if (c == null) Page(emptyList()) else graph.youTube.related(c)
+        }
 
-    val comments: Paged<Comment> = Paged(viewModelScope, { it.id }) { c ->
-        val token = c ?: (details.value as? Load.Ready)?.value?.commentsContinuation
-        if (token == null) Page(emptyList()) else graph.youTube.comments(token)
-    }
+    val comments: Paged<Comment> =
+        Paged(viewModelScope, { it.id }) { c ->
+            val token = c ?: (details.value as? Load.Ready)?.value?.commentsContinuation
+            if (token == null) Page(emptyList()) else graph.youTube.comments(token)
+        }
 
     data class Replies(
         val items: List<Comment> = emptyList(),
@@ -70,17 +85,19 @@ class WatchViewModel(private val graph: AppGraph) : ViewModel() {
 
     val replies = MutableStateFlow<Map<String, Replies>>(emptyMap())
 
-    private val channelId: Flow<String?> = details
-        .map { (it as? Load.Ready)?.value?.channel?.id }
-        .distinctUntilChanged()
+    private val channelId: Flow<String?> =
+        details
+            .map { (it as? Load.Ready)?.value?.channel?.id }
+            .distinctUntilChanged()
 
-    val subscribed: StateFlow<Boolean> = combine(
-        signedIn,
-        remoteSubscribed,
-        channelId.flatMapLatest { if (it != null) graph.library.isSubscribed(it) else flowOf(false) },
-    ) { signed, remote, local ->
-        if (signed) remote == true else local
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val subscribed: StateFlow<Boolean> =
+        combine(
+            signedIn,
+            remoteSubscribed,
+            channelId.flatMapLatest { if (it != null) graph.library.isSubscribed(it) else flowOf(false) },
+        ) { signed, remote, local ->
+            if (signed) remote == true else local
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
     private var loadJob: Job? = null
     private var loadedId: String? = null
@@ -119,37 +136,50 @@ class WatchViewModel(private val graph: AppGraph) : ViewModel() {
         reset()
         loadedId = video.id
         details.value = Load.Loading
-        loadJob = viewModelScope.launch {
-            val s = settings.value
-            launch(Dispatchers.IO) { savedDescription.value = graph.downloads.description(video.id) }
-            launch {
-                runCatching { graph.youTube.video(video.id) }
-                    .onSuccess { d ->
-                        details.value = Load.Ready(d)
-                        likeStatus.value = d.likeStatus
-                        remoteSubscribed.value = d.subscribed
-                        related.seed(d.related)
-                        pickNextUp(video.id, d)
-                    }
-                    .onFailure { details.value = Load.Error(it.describe()) }
+        loadJob =
+            viewModelScope.launch {
+                val s = settings.value
+                launch(Dispatchers.IO) { savedDescription.value = graph.downloads.description(video.id) }
+                launch {
+                    runCatching { graph.youTube.video(video.id) }
+                        .onSuccess { d ->
+                            details.value = Load.Ready(d)
+                            likeStatus.value = d.likeStatus
+                            remoteSubscribed.value = d.subscribed
+                            val localRelated =
+                                if (settings.value.useLocalRecommender(signedIn.value)) {
+                                    runCatching { graph.recommender.relatedTo(video.id) }.getOrDefault(emptyList())
+                                } else {
+                                    emptyList()
+                                }
+                            related.seed(if (localRelated.isEmpty()) d.related else Page(localRelated))
+                            pickNextUp(video.id, d)
+                        }.onFailure { details.value = Load.Error(it.describe()) }
+                }
+                if (s.returnYouTubeDislike) {
+                    launch { ryd.value = runCatching { graph.returnYouTubeDislike.votes(video.id) }.getOrNull() }
+                }
+                if (s.deArrow) {
+                    launch { branding.value = graph.deArrowCache.branding(video.id) }
+                }
             }
-            if (s.returnYouTubeDislike) {
-                launch { ryd.value = runCatching { graph.returnYouTubeDislike.votes(video.id) }.getOrNull() }
-            }
-            if (s.deArrow) {
-                launch { branding.value = graph.deArrowCache.branding(video.id) }
-            }
-        }
     }
 
-    private suspend fun pickNextUp(videoId: String, d: VideoDetails) {
-        val fromRecommender = if (!signedIn.value && settings.value.recommenderEnabled) {
-            runCatching { graph.recommender.relatedTo(videoId) }.getOrDefault(emptyList())
-        } else {
-            emptyList()
-        }
-        val next = fromRecommender.firstOrNull { it.id != videoId }
-            ?: d.related.items.filterIsInstance<Video>().firstOrNull { it.id != videoId && !it.isShort }
+    private suspend fun pickNextUp(
+        videoId: String,
+        d: VideoDetails,
+    ) {
+        val fromRecommender =
+            if (settings.value.useLocalRecommender(signedIn.value)) {
+                runCatching { graph.recommender.relatedTo(videoId) }.getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        val next =
+            fromRecommender.firstOrNull { it.id != videoId }
+                ?: d.related.items
+                    .filterIsInstance<Video>()
+                    .firstOrNull { it.id != videoId && !it.isShort }
         graph.playbackObserver.nextUp.value = next
     }
 
@@ -172,7 +202,10 @@ class WatchViewModel(private val graph: AppGraph) : ViewModel() {
         }
     }
 
-    fun setLike(target: LikeStatus, onError: (String) -> Unit) {
+    fun setLike(
+        target: LikeStatus,
+        onError: (String) -> Unit,
+    ) {
         val id = loadedId ?: return
         val next = if (likeStatus.value == target) LikeStatus.INDIFFERENT else target
         val previous = likeStatus.value

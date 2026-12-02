@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Check
@@ -48,6 +47,7 @@ import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,8 +69,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -89,7 +89,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import java.util.Locale
 import kotlinx.coroutines.delay
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
@@ -107,6 +106,7 @@ import tube.three06.player.PlayerController
 import tube.three06.player.PlayerState
 import tube.three06.player.QualitySelection
 import tube.three06.player.SkipSegment
+import java.util.Locale
 
 private enum class Menu { NONE, MAIN, QUALITY, SPEED, CAPTIONS }
 
@@ -128,7 +128,8 @@ fun PlayerControls(
     var scrubMs by remember { mutableStateOf<Long?>(null) }
     var menu by remember { mutableStateOf(Menu.NONE) }
     var seekHint by remember { mutableStateOf<String?>(null) }
-    val settings by LocalGraph.current.settings.state.collectAsStateWithLifecycle()
+    val settings by LocalGraph.current.settings.state
+        .collectAsStateWithLifecycle()
     val shell = LocalShell.current
 
     val swipe = rememberPlayerSwipe(controller)
@@ -188,17 +189,39 @@ fun PlayerControls(
     fun onKey(key: Key): Boolean {
         keyPresses++
         when (key) {
-            Key.MediaPlayPause -> controller.togglePlayPause()
-            Key.MediaPlay -> controller.resume()
-            Key.MediaPause -> controller.pause()
-            Key.MediaFastForward -> seekStep(10_000)
-            Key.MediaRewind -> seekStep(-10_000)
-            Key.MediaNext -> controller.next()
-            Key.MediaPrevious -> controller.previous()
+            Key.MediaPlayPause -> {
+                controller.togglePlayPause()
+            }
+
+            Key.MediaPlay -> {
+                controller.resume()
+            }
+
+            Key.MediaPause -> {
+                controller.pause()
+            }
+
+            Key.MediaFastForward -> {
+                seekStep(10_000)
+            }
+
+            Key.MediaRewind -> {
+                seekStep(-10_000)
+            }
+
+            Key.MediaNext -> {
+                controller.next()
+            }
+
+            Key.MediaPrevious -> {
+                controller.previous()
+            }
+
             else -> {
                 if (panel != TvPanel.NONE) {
-                    val leaving = (panel == TvPanel.RELATED && key == Key.DirectionUp) ||
-                        (panel != TvPanel.RELATED && key == Key.DirectionLeft)
+                    val leaving =
+                        (panel == TvPanel.RELATED && key == Key.DirectionUp) ||
+                            (panel != TvPanel.RELATED && key == Key.DirectionLeft)
                     if (leaving) {
                         panel = TvPanel.NONE
                         visible = true
@@ -216,13 +239,22 @@ fun PlayerControls(
                 // Only the bare player takes D-pad keys; a focused control handles its own.
                 if (!rootFocused) return false
                 when (key) {
-                    Key.DirectionLeft -> seekStep(-10_000)
-                    Key.DirectionRight -> seekStep(10_000)
+                    Key.DirectionLeft -> {
+                        seekStep(-10_000)
+                    }
+
+                    Key.DirectionRight -> {
+                        seekStep(10_000)
+                    }
+
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.DirectionUp, Key.DirectionDown -> {
                         visible = true
                         runCatching { playFocus.requestFocus() }
                     }
-                    else -> return false
+
+                    else -> {
+                        return false
+                    }
                 }
             }
         }
@@ -230,53 +262,59 @@ fun PlayerControls(
     }
 
     // Left/Right off the end of a row would otherwise jump to whatever is nearest in another row.
-    val rowFocus = if (!isTv) {
-        Modifier
-    } else {
-        Modifier
-            .focusProperties {
-                exit = { direction ->
-                    if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
-                        FocusRequester.Cancel
-                    } else {
-                        FocusRequester.Default
-                    }
-                }
-            }
-            .focusGroup()
-    }
-
-    val tvKeys = if (!isTv) {
-        Modifier
-    } else {
-        Modifier
-            .onFocusChanged {
-                hasFocus = it.hasFocus
-                rootFocused = it.isFocused
-            }
-            // Everything under a fullscreen player is still composed and focusable.
-            .focusProperties { exit = { if (fullscreen) FocusRequester.Cancel else FocusRequester.Default } }
-            .focusRequester(rootFocus)
-            .onPreviewKeyEvent { event ->
-                if (event.key == Key.Back) {
-                    // Left to the system, the first Back only clears focus.
-                    if (event.type == KeyEventType.KeyUp) {
-                        when {
-                            panel != TvPanel.NONE -> {
-                                panel = TvPanel.NONE
-                                visible = true
-                            }
-                            fullscreen && visible -> visible = false
-                            else -> onCollapse()
+    val rowFocus =
+        if (!isTv) {
+            Modifier
+        } else {
+            Modifier
+                .focusProperties {
+                    exit = { direction ->
+                        if (direction == FocusDirection.Left || direction == FocusDirection.Right) {
+                            FocusRequester.Cancel
+                        } else {
+                            FocusRequester.Default
                         }
                     }
-                    true
-                } else {
-                    event.type == KeyEventType.KeyDown && onKey(event.key)
+                }.focusGroup()
+        }
+
+    val tvKeys =
+        if (!isTv) {
+            Modifier
+        } else {
+            Modifier
+                .onFocusChanged {
+                    hasFocus = it.hasFocus
+                    rootFocused = it.isFocused
                 }
-            }
-            .focusable()
-    }
+                // Everything under a fullscreen player is still composed and focusable.
+                .focusProperties { exit = { if (fullscreen) FocusRequester.Cancel else FocusRequester.Default } }
+                .focusRequester(rootFocus)
+                .onPreviewKeyEvent { event ->
+                    if (event.key == Key.Back) {
+                        // Left to the system, the first Back only clears focus.
+                        if (event.type == KeyEventType.KeyUp) {
+                            when {
+                                panel != TvPanel.NONE -> {
+                                    panel = TvPanel.NONE
+                                    visible = true
+                                }
+
+                                fullscreen && visible -> {
+                                    visible = false
+                                }
+
+                                else -> {
+                                    onCollapse()
+                                }
+                            }
+                        }
+                        true
+                    } else {
+                        event.type == KeyEventType.KeyDown && onKey(event.key)
+                    }
+                }.focusable()
+        }
     LaunchedEffect(seekHint) {
         val hint = seekHint
         if (hint != null) {
@@ -306,8 +344,7 @@ fun PlayerControls(
                     },
                     onTap = { visible = !visible },
                 )
-            }
-            .playerSwipe(swipe, swipeEnabled),
+            }.playerSwipe(swipe, swipeEnabled),
     ) {
         SwipeIndicatorView(swipe, Modifier.align(Alignment.Center))
 
@@ -370,7 +407,11 @@ fun PlayerControls(
         AnimatedVisibility(controlsShown, Modifier.fillMaxSize(), enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(Color(0x66000000))) {
                 Row(
-                    Modifier.align(Alignment.TopStart).fillMaxWidth().padding(4.dp).then(rowFocus),
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .fillMaxWidth()
+                        .padding(4.dp)
+                        .then(rowFocus),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onCollapse, modifier = Modifier.focusHighlight()) {
@@ -468,11 +509,12 @@ fun PlayerControls(
                         },
                         modifier = Modifier.size(64.dp).focusRequester(playFocus).focusHighlight(),
                     ) {
-                        val icon = when {
-                            state.status == PlayerState.Status.ENDED -> Icons.Default.Replay
-                            state.isPlaying -> Icons.Default.Pause
-                            else -> Icons.Default.PlayArrow
-                        }
+                        val icon =
+                            when {
+                                state.status == PlayerState.Status.ENDED -> Icons.Default.Replay
+                                state.isPlaying -> Icons.Default.Pause
+                                else -> Icons.Default.PlayArrow
+                            }
                         // The spinner occupies the centre while buffering.
                         if (state.status != PlayerState.Status.BUFFERING && state.status != PlayerState.Status.RESOLVING) {
                             Icon(icon, "Play/pause", Modifier.size(52.dp), tint = Color.White)
@@ -486,8 +528,19 @@ fun PlayerControls(
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(rowFocus, verticalAlignment = Alignment.CenterVertically) {
                         val shown = scrubMs ?: state.positionMs
+                        val adjustedDuration =
+                            if (settings.sponsorBlock) {
+                                adjustedDurationMs(state.durationMs, state.segments)
+                            } else {
+                                state.durationMs
+                            }
                         Text(
-                            if (state.isLive) "LIVE" else "${formatMillis(shown)} / ${formatMillis(state.durationMs)}",
+                            if (state.isLive) {
+                                "LIVE"
+                            } else {
+                                "${formatMillis(shown)} / ${formatMillis(state.durationMs)}" +
+                                    if (adjustedDuration < state.durationMs) " (${formatMillis(adjustedDuration)})" else ""
+                            },
                             Modifier.padding(start = 8.dp),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,
@@ -599,10 +652,11 @@ fun PlayerControls(
                     controller.seekTo(offer)
                     overlayState.resumeOffer.value = null
                 },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 24.dp, bottom = 96.dp)
-                    .focusRequester(resumeFocus),
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 24.dp, bottom = 96.dp)
+                        .focusRequester(resumeFocus),
                 colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
             ) {
                 Text("Resume from ${formatMillis(offer)}")
@@ -614,10 +668,11 @@ fun PlayerControls(
 private fun defaultCaption(options: List<CaptionOption>): String {
     val language = Locale.getDefault().language
     val matching = options.filter { it.languageCode.substringBefore('-') == language }
-    val pick = matching.firstOrNull { !it.autoGenerated }
-        ?: matching.firstOrNull()
-        ?: options.firstOrNull { !it.autoGenerated }
-        ?: options.first()
+    val pick =
+        matching.firstOrNull { !it.autoGenerated }
+            ?: matching.firstOrNull()
+            ?: options.firstOrNull { !it.autoGenerated }
+            ?: options.first()
     return pick.languageCode
 }
 
@@ -692,16 +747,19 @@ private fun UpNextCard(
     }
 }
 
-private fun autoLabel(state: PlayerState): String =
-    if (state.activeHeight > 0) "Auto (${state.activeHeight}p)" else "Auto"
+private fun autoLabel(state: PlayerState): String = if (state.activeHeight > 0) "Auto (${state.activeHeight}p)" else "Auto"
 
-private fun qualityLabel(state: PlayerState): String = when (val q = state.quality) {
-    QualitySelection.Auto -> autoLabel(state)
-    is QualitySelection.Height -> "${q.maxHeight}p"
-}
+private fun qualityLabel(state: PlayerState): String =
+    when (val q = state.quality) {
+        QualitySelection.Auto -> autoLabel(state)
+        is QualitySelection.Height -> "${q.maxHeight}p"
+    }
 
 @Composable
-private fun QualityButton(state: PlayerState, controller: PlayerController) {
+private fun QualityButton(
+    state: PlayerState,
+    controller: PlayerController,
+) {
     var open by remember { mutableStateOf(false) }
     val label = qualityLabel(state)
     Box {
@@ -725,7 +783,12 @@ private fun QualityButton(state: PlayerState, controller: PlayerController) {
 }
 
 @Composable
-private fun SettingsMenu(menu: Menu, state: PlayerState, controller: PlayerController, setMenu: (Menu) -> Unit) {
+private fun SettingsMenu(
+    menu: Menu,
+    state: PlayerState,
+    controller: PlayerController,
+    setMenu: (Menu) -> Unit,
+) {
     DropdownMenu(expanded = menu != Menu.NONE, onDismissRequest = { setMenu(Menu.NONE) }) {
         when (menu) {
             Menu.MAIN -> {
@@ -755,6 +818,7 @@ private fun SettingsMenu(menu: Menu, state: PlayerState, controller: PlayerContr
                     },
                 )
             }
+
             Menu.QUALITY -> {
                 MenuChoice(autoLabel(state), state.quality == QualitySelection.Auto) {
                     controller.setQuality(QualitySelection.Auto)
@@ -767,12 +831,16 @@ private fun SettingsMenu(menu: Menu, state: PlayerState, controller: PlayerContr
                     }
                 }
             }
-            Menu.SPEED -> listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
-                MenuChoice("${speed}x", state.speed == speed) {
-                    controller.setSpeed(speed)
-                    setMenu(Menu.NONE)
+
+            Menu.SPEED -> {
+                listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
+                    MenuChoice("${speed}x", state.speed == speed) {
+                        controller.setSpeed(speed)
+                        setMenu(Menu.NONE)
+                    }
                 }
             }
+
             Menu.CAPTIONS -> {
                 MenuChoice("Off", state.selectedCaption == null) {
                     controller.setCaptions(null)
@@ -788,21 +856,27 @@ private fun SettingsMenu(menu: Menu, state: PlayerState, controller: PlayerContr
                     }
                 }
             }
+
             Menu.NONE -> {}
         }
     }
 }
 
 @Composable
-private fun MenuChoice(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun MenuChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
     DropdownMenuItem(
         text = { Text(label) },
         onClick = onClick,
-        trailingIcon = if (selected) {
-            { Icon(Icons.Default.Check, null) }
-        } else {
-            null
-        },
+        trailingIcon =
+            if (selected) {
+                { Icon(Icons.Default.Check, null) }
+            } else {
+                null
+            },
     )
 }
 
@@ -821,27 +895,27 @@ fun SeekBar(
 ) {
     var dragFraction by remember { mutableStateOf<Float?>(null) }
     var focused by remember { mutableStateOf(false) }
-    val keys = if (!keySeek) {
-        Modifier
-    } else {
-        Modifier
-            .onFocusChanged {
-                focused = it.isFocused
-                onFocus(it.isFocused)
-            }
-            .onKeyEvent { event ->
-                val delta = when (event.key) {
-                    Key.DirectionLeft -> -10_000L
-                    Key.DirectionRight -> 10_000L
-                    else -> return@onKeyEvent false
-                }
-                if (event.type == KeyEventType.KeyDown && durationMs > 0) {
-                    onSeek((positionMs + delta).coerceIn(0L, durationMs))
-                }
-                true
-            }
-            .focusable()
-    }
+    val keys =
+        if (!keySeek) {
+            Modifier
+        } else {
+            Modifier
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocus(it.isFocused)
+                }.onKeyEvent { event ->
+                    val delta =
+                        when (event.key) {
+                            Key.DirectionLeft -> -10_000L
+                            Key.DirectionRight -> 10_000L
+                            else -> return@onKeyEvent false
+                        }
+                    if (event.type == KeyEventType.KeyDown && durationMs > 0) {
+                        onSeek((positionMs + delta).coerceIn(0L, durationMs))
+                    }
+                    true
+                }.focusable()
+        }
 
     fun scrubTo(fraction: Float) {
         dragFraction = fraction
@@ -862,8 +936,7 @@ fun SeekBar(
                         onSeek((offset.x / size.width * durationMs).toLong().coerceIn(0L, durationMs))
                     }
                 }
-            }
-            .pointerInput(durationMs) {
+            }.pointerInput(durationMs) {
                 detectHorizontalDragGestures(
                     onDragStart = { scrubTo((it.x / size.width).coerceIn(0f, 1f)) },
                     onDragEnd = {
@@ -907,21 +980,30 @@ fun SeekBar(
         }
         drawCircle(
             accent,
-            (if (focused) 11.dp else if (dragFraction != null) 8.dp else 6.dp).toPx(),
+            (
+                if (focused) {
+                    11.dp
+                } else if (dragFraction != null) {
+                    8.dp
+                } else {
+                    6.dp
+                }
+            ).toPx(),
             Offset(size.width * played, cy),
         )
     }
 }
 
-fun sponsorBlockColor(category: String): Color = when (category) {
-    "sponsor" -> Color(0xFF00D400)
-    "selfpromo" -> Color(0xFFFFFF00)
-    "interaction" -> Color(0xFFCC00FF)
-    "intro" -> Color(0xFF00FFFF)
-    "outro" -> Color(0xFF0202ED)
-    "preview" -> Color(0xFF008FD6)
-    "music_offtopic" -> Color(0xFFFF9900)
-    "filler" -> Color(0xFF7300FF)
-    "poi_highlight" -> Color(0xFFFF1684)
-    else -> Color(0xFFBBBBBB)
-}
+fun sponsorBlockColor(category: String): Color =
+    when (category) {
+        "sponsor" -> Color(0xFF00D400)
+        "selfpromo" -> Color(0xFFFFFF00)
+        "interaction" -> Color(0xFFCC00FF)
+        "intro" -> Color(0xFF00FFFF)
+        "outro" -> Color(0xFF0202ED)
+        "preview" -> Color(0xFF008FD6)
+        "music_offtopic" -> Color(0xFFFF9900)
+        "filler" -> Color(0xFF7300FF)
+        "poi_highlight" -> Color(0xFFFF1684)
+        else -> Color(0xFFBBBBBB)
+    }

@@ -263,6 +263,12 @@ private fun parseVideoRenderer(r: JsonElement): Video? {
         r["viewCountText"].text?.contains("watching") == true
     val isUpcoming = style == "UPCOMING" || r["upcomingEventData"] != null
     val byline = r["ownerText"] ?: r["shortBylineText"] ?: r["longBylineText"]
+    val creatorRefs = byline["runs"].list.mapNotNull { run ->
+        val endpoint = run["navigationEndpoint"]
+        val id = browseIdOf(endpoint) ?: return@mapNotNull null
+        val name = run["text"].str?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        ChannelRef(id = id, name = name, handle = handleOf(endpoint))
+    }.distinctBy { it.id }
     val avatar = r["channelThumbnailSupportedRenderers"].findFirst("thumbnail")
         ?: r["channelThumbnail"]
         ?: r["avatar"].findFirst("image")
@@ -271,6 +277,7 @@ private fun parseVideoRenderer(r: JsonElement): Video? {
         id = id,
         title = r["title"].text ?: r["headline"].text ?: "",
         channel = channelRef(byline, avatar, r["ownerBadges"]),
+        additionalCreators = creatorRefs.filterNot { it.id == channelRef(byline)?.id },
         thumbnails = thumbnails(r["thumbnail"]),
         durationSeconds = durationSeconds(lengthText) ?: r["lengthSeconds"].long,
         viewCountText = r["viewCountText"].text ?: r["shortViewCountText"].text,

@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import tube.three06.app.data.ResumeMode
 import tube.three06.app.data.RoomScreenStore
+import tube.three06.app.data.SessionTimerSize
 import tube.three06.app.data.Settings
 import tube.three06.app.data.SponsorBlockCategories
 import tube.three06.app.data.StreamResolverChoice
@@ -54,21 +55,22 @@ import tube.three06.app.data.ytdlp.YtDlp
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
 import tube.three06.app.ui.common.LocalMessages
-import tube.three06.app.ui.common.describe
 import tube.three06.app.ui.common.LocalNavigator
+import tube.three06.app.ui.common.describe
 import tube.three06.app.ui.login.AccountsSheet
 
-private val qualityOptions = listOf(
-    0 to "Auto",
-    2160 to "2160p",
-    1440 to "1440p",
-    1080 to "1080p",
-    720 to "720p",
-    480 to "480p",
-    360 to "360p",
-    240 to "240p",
-    144 to "144p",
-)
+private val qualityOptions =
+    listOf(
+        0 to "Auto",
+        2160 to "2160p",
+        1440 to "1440p",
+        1080 to "1080p",
+        720 to "720p",
+        480 to "480p",
+        360 to "360p",
+        240 to "240p",
+        144 to "144p",
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -108,8 +110,7 @@ fun SettingsScreen() {
                                                 if (checked) it.sponsorBlockCategories - key else it.sponsorBlockCategories + key,
                                         )
                                     }
-                                }
-                                .padding(vertical = 4.dp),
+                                }.padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Checkbox(checked, onCheckedChange = null)
@@ -148,10 +149,12 @@ fun SettingsScreen() {
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Settings") },
-                navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
-            )
+            Column {
+                TopAppBar(
+                    title = { Text("Settings") },
+                    navigationIcon = { IconButton(onClick = nav::back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                )
+            }
         },
     ) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
@@ -160,19 +163,51 @@ fun SettingsScreen() {
                 ChoiceRow("Theme", settings.theme, ThemeMode.entries, { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } }) {
                     update { s -> s.copy(theme = it) }
                 }
-                SwitchRow("Dynamic color", "Use wallpaper colors on Android 12+", settings.dynamicColor) { update { s -> s.copy(dynamicColor = it) } }
-                SwitchRow("Home tab", "Off hides the Home feed and starts the app on Subscriptions", settings.showHome) { update { s -> s.copy(showHome = it) } }
-                SwitchRow("Hide Shorts", "Remove Shorts from Home, Subscriptions, search and related videos", settings.hideShorts) { update { s -> s.copy(hideShorts = it) } }
-                SwitchRow("Hide watched videos", "Remove videos watched past 80% from Home and related videos", settings.hideWatched) { update { s -> s.copy(hideWatched = it) } }
-                SwitchRow("Hide Mixes", "Remove auto-generated Mix playlists from Home and related videos", settings.hideMixes) { update { s -> s.copy(hideMixes = it) } }
+                SwitchRow("Dynamic color", "Use wallpaper colors on Android 12+", settings.dynamicColor) {
+                    update { s ->
+                        s.copy(dynamicColor = it)
+                    }
+                }
+                SwitchRow("Home tab", "Off hides the Home feed and starts the app on Subscriptions", settings.showHome) {
+                    update { s ->
+                        s.copy(showHome = it)
+                    }
+                }
+                SwitchRow("Hide Shorts", "Remove Shorts from Home, Subscriptions, search and related videos", settings.hideShorts) {
+                    update { s ->
+                        s.copy(hideShorts = it)
+                    }
+                }
+                SwitchRow("Hide watched videos", "Remove videos watched past 80% from Home and related videos", settings.hideWatched) {
+                    update { s ->
+                        s.copy(hideWatched = it)
+                    }
+                }
+                SwitchRow("Hide Mixes", "Remove auto-generated Mix playlists from Home and related videos", settings.hideMixes) {
+                    update { s ->
+                        s.copy(hideMixes = it)
+                    }
+                }
             }
 
             item { SettingsHeader("Playback") }
             item {
-                ChoiceRow("Default quality on Wi-Fi", settings.qualityWifi, qualityOptions.map { it.first }, { q -> qualityOptions.first { it.first == q }.second }) {
+                ChoiceRow("Default quality on Wi-Fi", settings.qualityWifi, qualityOptions.map { it.first }, { q ->
+                    qualityOptions
+                        .first {
+                            it.first ==
+                                q
+                        }.second
+                }) {
                     update { s -> s.copy(qualityWifi = it) }
                 }
-                ChoiceRow("Default quality on mobile data", settings.qualityMobile, qualityOptions.map { it.first }, { q -> qualityOptions.first { it.first == q }.second }) {
+                ChoiceRow("Default quality on mobile data", settings.qualityMobile, qualityOptions.map { it.first }, { q ->
+                    qualityOptions
+                        .first {
+                            it.first ==
+                                q
+                        }.second
+                }) {
                     update { s -> s.copy(qualityMobile = it) }
                 }
                 SwitchRow("Autoplay", "Play a related video when the queue ends", settings.autoplay) {
@@ -188,8 +223,28 @@ fun SettingsScreen() {
                     update { s -> s.copy(autoplayCountdownSeconds = it) }
                     graph.player.setAutoplayCountdown(it * 1000L)
                 }
-                SwitchRow("Picture-in-picture", "Shrink the video when you leave the app", settings.pictureInPicture) { update { s -> s.copy(pictureInPicture = it) } }
-                SwitchRow("Background play", "Keep playing audio when the app is hidden", settings.backgroundPlay) { update { s -> s.copy(backgroundPlay = it) } }
+                SwitchRow("Picture-in-picture", "Shrink the video when you leave the app", settings.pictureInPicture) {
+                    update { s ->
+                        s.copy(pictureInPicture = it)
+                    }
+                }
+                SwitchRow("Background play", "Keep playing audio when the app is hidden", settings.backgroundPlay) {
+                    update { s ->
+                        s.copy(backgroundPlay = it)
+                    }
+                }
+                SwitchRow("Session timer", "Show time spent using 306Tube, including background playback", settings.sessionTimer) {
+                    update { s ->
+                        s.copy(sessionTimer = it)
+                    }
+                }
+                ChoiceRow("Session timer size", settings.sessionTimerSize, SessionTimerSize.entries, {
+                    it.name.lowercase().replaceFirstChar { c ->
+                        c.uppercase()
+                    }
+                }) {
+                    update { s -> s.copy(sessionTimerSize = it) }
+                }
                 ChoiceRow(
                     "Resume videos",
                     settings.resume,
@@ -218,17 +273,49 @@ fun SettingsScreen() {
             if (!isTv) {
                 item { SettingsHeader("Player gestures") }
                 item {
-                    SwitchRow("Swipe for brightness", "Drag up or down on the left half; drag to the bottom for automatic", settings.swipeBrightness) { update { s -> s.copy(swipeBrightness = it) } }
-                    SwitchRow("Swipe for volume", "Drag up or down on the right half", settings.swipeVolume) { update { s -> s.copy(swipeVolume = it) } }
-                    SwitchRow("Swipe to seek", "Drag left or right; a full-width drag moves 90 seconds", settings.swipeSeek) { update { s -> s.copy(swipeSeek = it) } }
-                    SwitchRow("Also in the portrait player", "Off limits gestures to fullscreen, so dragging the video down still minimizes it", settings.swipeInPortrait) { update { s -> s.copy(swipeInPortrait = it) } }
-                    SwitchRow("Haptic feedback", "Vibrate when a swipe starts", settings.swipeHaptics) { update { s -> s.copy(swipeHaptics = it) } }
+                    SwitchRow(
+                        "Swipe for brightness",
+                        "Drag up or down on the left half; drag to the bottom for automatic",
+                        settings.swipeBrightness,
+                    ) {
+                        update { s ->
+                            s.copy(swipeBrightness = it)
+                        }
+                    }
+                    SwitchRow("Swipe for volume", "Drag up or down on the right half", settings.swipeVolume) {
+                        update { s ->
+                            s.copy(swipeVolume = it)
+                        }
+                    }
+                    SwitchRow("Swipe to seek", "Drag left or right; a full-width drag moves 90 seconds", settings.swipeSeek) {
+                        update { s ->
+                            s.copy(swipeSeek = it)
+                        }
+                    }
+                    SwitchRow(
+                        "Also in the portrait player",
+                        "Off limits gestures to fullscreen, so dragging the video down still minimizes it",
+                        settings.swipeInPortrait,
+                    ) {
+                        update { s ->
+                            s.copy(swipeInPortrait = it)
+                        }
+                    }
+                    SwitchRow("Haptic feedback", "Vibrate when a swipe starts", settings.swipeHaptics) {
+                        update { s ->
+                            s.copy(swipeHaptics = it)
+                        }
+                    }
                 }
             }
 
             item { SettingsHeader("Downloads") }
             item {
-                SwitchRow("Download over Wi-Fi only", "Queued downloads wait for an unmetered connection", settings.downloadsWifiOnly) { update { s -> s.copy(downloadsWifiOnly = it) } }
+                SwitchRow("Download over Wi-Fi only", "Queued downloads wait for an unmetered connection", settings.downloadsWifiOnly) {
+                    update { s ->
+                        s.copy(downloadsWifiOnly = it)
+                    }
+                }
                 YtDlpRow()
             }
 
@@ -238,8 +325,19 @@ fun SettingsScreen() {
                     "On-device recommendations",
                     "When signed out, build Home from your local history and subscriptions. Off shows Trending.",
                     settings.recommenderEnabled,
+                    enabled = !signedIn.signedIn,
                 ) { update { s -> s.copy(recommenderEnabled = it) } }
-                SwitchRow("SponsorBlock", "Skip sponsored and other crowd-marked segments", settings.sponsorBlock) { update { s -> s.copy(sponsorBlock = it) } }
+                SwitchRow(
+                    "On-device recommendations when signed in",
+                    "Use local recommendations instead of YouTube Home while signed in.",
+                    settings.signedInRecommenderEnabled,
+                    enabled = signedIn.signedIn,
+                ) { update { s -> s.copy(signedInRecommenderEnabled = it) } }
+                SwitchRow("SponsorBlock", "Skip sponsored and other crowd-marked segments", settings.sponsorBlock) {
+                    update { s ->
+                        s.copy(sponsorBlock = it)
+                    }
+                }
                 ListItem(
                     headlineContent = { Text("SponsorBlock categories") },
                     supportingContent = { Text("${settings.sponsorBlockCategories.size} of ${SponsorBlockCategories.ALL.size} enabled") },
@@ -256,7 +354,11 @@ fun SettingsScreen() {
                     settings.deArrowRandomThumbnail,
                     enabled = settings.deArrow,
                 ) { update { s -> s.copy(deArrowRandomThumbnail = it) } }
-                SwitchRow("Return YouTube Dislike", "Show dislike counts from returnyoutubedislike.com", settings.returnYouTubeDislike) { update { s -> s.copy(returnYouTubeDislike = it) } }
+                SwitchRow("Return YouTube Dislike", "Show dislike counts from returnyoutubedislike.com", settings.returnYouTubeDislike) {
+                    update { s ->
+                        s.copy(returnYouTubeDislike = it)
+                    }
+                }
                 SwitchRow(
                     "Sync watch history to YouTube",
                     "When signed in, report playback so YouTube's history and resume points update",
@@ -310,13 +412,14 @@ fun SettingsScreen() {
                                 },
                             )
                         },
-                        modifier = Modifier.clickable {
-                            scope.launch {
-                                runCatching { receiver.pairingCode() }
-                                    .onSuccess { code = it }
-                                    .onFailure { messages("Couldn't get a code: ${it.describe()}") }
-                            }
-                        },
+                        modifier =
+                            Modifier.clickable {
+                                scope.launch {
+                                    runCatching { receiver.pairingCode() }
+                                        .onSuccess { code = it }
+                                        .onFailure { messages("Couldn't get a code: ${it.describe()}") }
+                                }
+                            },
                     )
                     // Re-read on resume: the permission is granted on a system screen, not here.
                     var canOpen by remember { mutableStateOf(receiver.canOpenOverOtherApps()) }
@@ -344,9 +447,10 @@ fun SettingsScreen() {
                                         "adb shell appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow",
                                 )
                             },
-                            modifier = Modifier.clickable {
-                                if (!openOverlaySettings(context)) messages("This TV has no screen for that permission")
-                            },
+                            modifier =
+                                Modifier.clickable {
+                                    if (!openOverlaySettings(context)) messages("This TV has no screen for that permission")
+                                },
                         )
                     }
                 }
@@ -360,17 +464,19 @@ fun SettingsScreen() {
                     )
                 }
             }
-            if (receiver == null) items(screens.size) { i ->
-                val s = screens[i]
-                ListItem(
-                    headlineContent = { Text(s.name) },
-                    supportingContent = { Text(s.lastAddress ?: s.screenId) },
-                    trailingContent = {
-                        IconButton(onClick = {
-                            scope.launch { graph.cast.forget(with(RoomScreenStore) { s.toScreen() }) }
-                        }) { Icon(Icons.Default.Delete, "Forget") }
-                    },
-                )
+            if (receiver == null) {
+                items(screens.size) { i ->
+                    val s = screens[i]
+                    ListItem(
+                        headlineContent = { Text(s.name) },
+                        supportingContent = { Text(s.lastAddress ?: s.screenId) },
+                        trailingContent = {
+                            IconButton(onClick = {
+                                scope.launch { graph.cast.forget(with(RoomScreenStore) { s.toScreen() }) }
+                            }) { Icon(Icons.Default.Delete, "Forget") }
+                        },
+                    )
+                }
             }
 
             item { SettingsHeader("About") }
@@ -395,14 +501,15 @@ fun SettingsScreen() {
                             },
                         )
                     },
-                    modifier = Modifier.clickable {
-                        // With an update already found, the tap reopens its dialog.
-                        if (updateState is UpdateState.Available || (updateState as? UpdateState.Failed)?.update != null) {
-                            graph.updater.prompt.value = true
-                        } else {
-                            graph.updater.check(manual = true)
-                        }
-                    },
+                    modifier =
+                        Modifier.clickable {
+                            // With an update already found, the tap reopens its dialog.
+                            if (updateState is UpdateState.Available || (updateState as? UpdateState.Failed)?.update != null) {
+                                graph.updater.prompt.value = true
+                            } else {
+                                graph.updater.check(manual = true)
+                            }
+                        },
                 )
                 SwitchRow(
                     "Check automatically",
@@ -438,19 +545,19 @@ private fun YtDlpRow() {
                 if (busy) "Updating…" else version?.let { "Version $it · tap to check for updates" } ?: "Preparing…",
             )
         },
-        modifier = Modifier.clickable(enabled = !busy) {
-            busy = true
-            scope.launch {
-                runCatching { YtDlp.update(context) }
-                    .onSuccess { updated ->
-                        message(if (updated != null) "yt-dlp updated to $updated" else "yt-dlp is up to date")
-                        if (updated != null) version = updated
-                        graph.settings.update { it.copy(ytDlpSetupDone = true) }
-                    }
-                    .onFailure { message("Update failed: ${it.message}") }
-                busy = false
-            }
-        },
+        modifier =
+            Modifier.clickable(enabled = !busy) {
+                busy = true
+                scope.launch {
+                    runCatching { YtDlp.update(context) }
+                        .onSuccess { updated ->
+                            message(if (updated != null) "yt-dlp updated to $updated" else "yt-dlp is up to date")
+                            if (updated != null) version = updated
+                            graph.settings.update { it.copy(ytDlpSetupDone = true) }
+                        }.onFailure { message("Update failed: ${it.message}") }
+                    busy = false
+                }
+            },
     )
 }
 
@@ -505,8 +612,10 @@ private fun <T> ChoiceRow(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { onChange(option); open = false }
-                                .padding(vertical = 6.dp),
+                                .clickable {
+                                    onChange(option)
+                                    open = false
+                                }.padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(option == value, onClick = null)
@@ -524,11 +633,12 @@ private fun <T> ChoiceRow(
 private fun openOverlaySettings(context: Context): Boolean {
     val pkg = Uri.parse("package:${context.packageName}")
     // Many Android TV builds leave out the overlay screen; the app's details page is the next best.
-    val intents = listOf(
-        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg),
-        Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
-        Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg),
-    )
+    val intents =
+        listOf(
+            Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg),
+            Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
+            Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg),
+        )
     return intents.any { intent ->
         runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
     }

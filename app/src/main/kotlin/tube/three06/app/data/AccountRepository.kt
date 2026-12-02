@@ -30,6 +30,12 @@ class AccountRepository(
 
     val accounts: Flow<List<AccountEntity>> = dao.observeAll()
 
+    fun isActiveSession(accountId: Long): Boolean {
+        val account = _active.value?.takeIf { it.id == accountId } ?: return false
+        val current = session.current
+        return cookieOf(account) == current.cookie && account.authUser == current.authUser
+    }
+
     suspend fun restore() {
         sealLegacyRows()
         val account = dao.active()
@@ -49,7 +55,8 @@ class AccountRepository(
     private fun cookieOf(account: AccountEntity): String? = secrets.open(account.cookie)
 
     private suspend fun sealLegacyRows() {
-        dao.all()
+        dao
+            .all()
             .filter { !secrets.isSealed(it.cookie) }
             .forEach { dao.update(it.copy(cookie = secrets.seal(it.cookie))) }
     }
@@ -71,7 +78,10 @@ class AccountRepository(
             }
     }
 
-    suspend fun addFromCookie(cookie: String, youTube: YouTube): AccountEntity {
+    suspend fun addFromCookie(
+        cookie: String,
+        youTube: YouTube,
+    ): AccountEntity {
         require(cookie.contains("SAPISID")) { "Cookie has no SAPISID; sign-in did not complete" }
         session.update { it.copy(cookie = cookie, authUser = 0, dataSyncId = null) }
         val (rows, selectedId) = syncIdentities(cookie, youTube)
@@ -86,7 +96,10 @@ class AccountRepository(
         _active.value = dao.byId(account.id) ?: _active.value
     }
 
-    private suspend fun syncIdentities(cookie: String, youTube: YouTube): Pair<List<AccountEntity>, Long?> {
+    private suspend fun syncIdentities(
+        cookie: String,
+        youTube: YouTube,
+    ): Pair<List<AccountEntity>, Long?> {
         fun AccountEntity.sameCookie() = cookieOf(this) == cookie
 
         val existing = dao.all()
@@ -94,38 +107,42 @@ class AccountRepository(
         val identities = runCatching { youTube.accounts() }.getOrDefault(emptyList())
         if (identities.isEmpty()) {
             val info = runCatching { youTube.accountInfo() }.getOrNull()
-            val entity = AccountEntity(
-                cookie = sealed,
-                name = info?.name ?: "Google account",
-                email = info?.email,
-                avatarUrl = info?.avatar?.maxByOrNull { it.width ?: 0 }?.url,
-            )
-            val id = upsert(
-                entity,
-                existing.firstOrNull { it.dataSyncId == null && it.email != null && it.email == entity.email },
-            )
+            val entity =
+                AccountEntity(
+                    cookie = sealed,
+                    name = info?.name ?: "Google account",
+                    email = info?.email,
+                    avatarUrl = info?.avatar?.maxByOrNull { it.width ?: 0 }?.url,
+                )
+            val id =
+                upsert(
+                    entity,
+                    existing.firstOrNull { it.dataSyncId == null && it.email != null && it.email == entity.email },
+                )
             return listOf(dao.byId(id)!!) to id
         }
 
         val rows = ArrayList<AccountEntity>()
         var selectedId: Long? = null
         for (identity in identities) {
-            val entity = AccountEntity(
-                cookie = sealed,
-                name = identity.name,
-                email = identity.email,
-                avatarUrl = identity.avatar.maxByOrNull { it.width ?: 0 }?.url,
-                authUser = identity.authUser,
-                dataSyncId = identity.pageId,
-            )
-            val match = if (identity.pageId != null) {
-                existing.firstOrNull { it.dataSyncId == identity.pageId }
-            } else {
-                existing.firstOrNull { it.dataSyncId == null && it.sameCookie() && it.id !in rows.map { r -> r.id } }
-                    ?: existing.firstOrNull {
-                        it.dataSyncId == null && it.email != null && it.email == identity.email
-                    }
-            }
+            val entity =
+                AccountEntity(
+                    cookie = sealed,
+                    name = identity.name,
+                    email = identity.email,
+                    avatarUrl = identity.avatar.maxByOrNull { it.width ?: 0 }?.url,
+                    authUser = identity.authUser,
+                    dataSyncId = identity.pageId,
+                )
+            val match =
+                if (identity.pageId != null) {
+                    existing.firstOrNull { it.dataSyncId == identity.pageId }
+                } else {
+                    existing.firstOrNull { it.dataSyncId == null && it.sameCookie() && it.id !in rows.map { r -> r.id } }
+                        ?: existing.firstOrNull {
+                            it.dataSyncId == null && it.email != null && it.email == identity.email
+                        }
+                }
             val id = upsert(entity, match)
             if (identity.selected) selectedId = id
             rows += dao.byId(id)!!
@@ -141,7 +158,10 @@ class AccountRepository(
         return rows.map { dao.byId(it.id)!! } to selectedId
     }
 
-    private suspend fun upsert(entity: AccountEntity, match: AccountEntity?): Long {
+    private suspend fun upsert(
+        entity: AccountEntity,
+        match: AccountEntity?,
+    ): Long {
         if (match == null) return dao.insert(entity)
         dao.update(entity.copy(id = match.id, active = match.active, addedAt = match.addedAt))
         return match.id
@@ -150,10 +170,10 @@ class AccountRepository(
     suspend fun switchTo(id: Long) {
         val account = dao.byId(id) ?: return
         dao.setActive(id)
-        _active.value = account
         session.update {
             it.copy(cookie = cookieOf(account), authUser = account.authUser, dataSyncId = account.dataSyncId)
         }
+        _active.value = account
     }
 
     suspend fun signOut(id: Long) {

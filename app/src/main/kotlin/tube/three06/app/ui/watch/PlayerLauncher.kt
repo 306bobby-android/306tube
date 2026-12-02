@@ -16,17 +16,27 @@ class PlayerLauncher(
     private val graph: AppGraph,
     private val scope: CoroutineScope,
 ) : PlayAction {
-
-    override fun play(video: Video, queue: List<Video>, source: WatchEvent.Source) = play(video, queue, source, null)
+    override fun play(
+        video: Video,
+        queue: List<Video>,
+        source: WatchEvent.Source,
+    ) = play(video, queue, source, null)
 
     /** [startMs] overrides the resume position, for links and casts that name a start time. */
-    fun play(video: Video, queue: List<Video>, source: WatchEvent.Source, startMs: Long?) {
+    fun play(
+        video: Video,
+        queue: List<Video>,
+        source: WatchEvent.Source,
+        startMs: Long?,
+    ) {
         scope.launch {
             val settings = graph.settings.current
             graph.playbackObserver.currentSource = source
             graph.playbackObserver.explicitStart = startMs != null
-            val resume = graph.playbackObserver.resumePosition(video, graph.history.resumePosition(video.id))
-            val start = startMs ?: if (resume != null && settings.resume == ResumeMode.ALWAYS) resume else 0L
+            val historyResume = graph.history.resumePosition(video.id)
+            val resume = graph.playbackObserver.resumePosition(video, historyResume)
+            val start =
+                startMs ?: if (resume != null && settings.resume == ResumeMode.ALWAYS) (resume - RESUME_REWIND_MS).coerceAtLeast(0L) else 0L
             graph.overlay.resumeOffer.value = resume?.takeIf { startMs == null && settings.resume == ResumeMode.ASK }
             applyQualityForNetwork()
             val index = queue.indexOfFirst { it.id == video.id }
@@ -53,5 +63,9 @@ class PlayerLauncher(
         val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return true
         return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
             caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    companion object {
+        private const val RESUME_REWIND_MS = 60_000L
     }
 }

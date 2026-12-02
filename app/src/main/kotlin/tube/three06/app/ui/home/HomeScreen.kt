@@ -25,13 +25,14 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tube.three06.app.data.useLocalRecommender
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.FEED_STALE_AFTER_MILLIS
 import tube.three06.app.ui.common.ItemView
-import tube.three06.app.ui.common.feedColumns
-import tube.three06.app.ui.common.feedItems
 import tube.three06.app.ui.common.Paged
 import tube.three06.app.ui.common.PagedColumn
+import tube.three06.app.ui.common.feedColumns
+import tube.three06.app.ui.common.feedItems
 import tube.three06.app.ui.common.graphViewModel
 import tube.three06.app.ui.common.hidingShorts
 import tube.three06.app.ui.common.hidingWatchedAndMixes
@@ -45,16 +46,22 @@ import tube.three06.recommend.LocalRecommender
 import tube.three06.recommend.WatchEvent
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class HomeViewModel(private val graph: AppGraph) : ViewModel() {
-    private val identity: Flow<String?> = graph.session.credentials.map { it.identity }.distinctUntilChanged()
+class HomeViewModel(
+    private val graph: AppGraph,
+) : ViewModel() {
+    private val identity: Flow<String?> =
+        graph.session.credentials
+            .map { it.identity }
+            .distinctUntilChanged()
 
-    val feed: Paged<Item> = Paged(viewModelScope, ::itemKey) { continuation ->
-        when {
-            graph.session.current.signedIn -> graph.youTube.home(continuation)
-            graph.settings.current.recommenderEnabled -> graph.recommender.homeFeed(continuation)
-            else -> graph.youTube.trending(continuation)
+    val feed: Paged<Item> =
+        Paged(viewModelScope, ::itemKey) { continuation ->
+            when {
+                graph.settings.current.useLocalRecommender(graph.session.current.signedIn) -> graph.recommender.homeFeed(continuation)
+                graph.session.current.signedIn -> graph.youTube.home(continuation)
+                else -> graph.youTube.trending(continuation)
+            }
         }
-    }
 
     private val hidden: Flow<Pair<Set<String>, Set<String>>> =
         combine(graph.library.notInterestedIds, graph.library.blockedChannels) { ids, channels ->
@@ -67,18 +74,22 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val progress: StateFlow<Map<String, Int>> =
-        feed.state.map { it.items.videoIds() }
+        feed.state
+            .map { it.items.videoIds() }
             .distinctUntilChanged()
             .flatMapLatest { graph.history.observeProgress(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     fun reasonOf(video: Video): String? =
-        if (graph.session.current.signedIn) null
-        else (graph.recommender as? LocalRecommender)?.reasonFor(video.id)
+        if (!graph.settings.current.useLocalRecommender(graph.session.current.signedIn)) {
+            null
+        } else {
+            (graph.recommender as? LocalRecommender)?.reasonFor(video.id)
+        }
 
     fun refresh() {
         viewModelScope.launch {
-            if (!graph.session.current.signedIn && graph.settings.current.recommenderEnabled) {
+            if (graph.settings.current.useLocalRecommender(graph.session.current.signedIn)) {
                 graph.recommender.invalidate()
             }
             feed.refresh()
@@ -89,23 +100,32 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         feed.load()
         viewModelScope.launch { identity.drop(1).collect { feed.refresh() } }
         viewModelScope.launch {
-            graph.settings.flow.map { it.recommenderEnabled }.distinctUntilChanged().drop(1).collect { feed.refresh() }
+            combine(graph.settings.flow, graph.session.credentials.map { it.signedIn }) { settings, signedIn ->
+                settings.useLocalRecommender(signedIn)
+            }.distinctUntilChanged()
+                .drop(1)
+                .collect { feed.refresh() }
         }
     }
 
-    private fun Item.filtered(ids: Set<String>, channels: Set<String>): Item? = when (this) {
-        is Video -> takeIf { id !in ids && channel?.id !in channels }
-        is Shelf -> copy(items = items.mapNotNull { it.filtered(ids, channels) }).takeIf { it.items.isNotEmpty() }
-        else -> this
-    }
-
-    private fun List<Item>.videoIds(): List<String> = flatMap { item ->
-        when (item) {
-            is Video -> listOf(item.id)
-            is Shelf -> item.items.filterIsInstance<Video>().map { it.id }
-            else -> emptyList()
+    private fun Item.filtered(
+        ids: Set<String>,
+        channels: Set<String>,
+    ): Item? =
+        when (this) {
+            is Video -> takeIf { id !in ids && channel?.id !in channels }
+            is Shelf -> copy(items = items.mapNotNull { it.filtered(ids, channels) }).takeIf { it.items.isNotEmpty() }
+            else -> this
         }
-    }.take(300)
+
+    private fun List<Item>.videoIds(): List<String> =
+        flatMap { item ->
+            when (item) {
+                is Video -> listOf(item.id)
+                is Shelf -> item.items.filterIsInstance<Video>().map { it.id }
+                else -> emptyList()
+            }
+        }.take(300)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
