@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.os.Build
+import android.os.SystemClock
+import android.widget.Toast
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -40,9 +42,33 @@ sealed interface UpdateState {
     data object Checking : UpdateState
     data object UpToDate : UpdateState
     data class Available(val update: AppUpdate) : UpdateState
-    data class Downloading(val update: AppUpdate, val fraction: Float) : UpdateState
-    data class Installing(val update: AppUpdate) : UpdateState
+    data class Downloading(
+        val update: AppUpdate,
+        val fraction: Float,
+        val doneBytes: Long = 0,
+        val totalBytes: Long = 0,
+        val bytesPerSecond: Long = 0,
+    ) : UpdateState
+    data class Installing(val update: AppUpdate, val step: InstallStep = InstallStep.PREPARING) : UpdateState
     data class Failed(val message: String, val update: AppUpdate?) : UpdateState
+}
+
+enum class InstallStep { PREPARING, CONFIRM, INSTALLING }
+
+/** Download speed, sampled once a second and smoothed so one slow read doesn't swing the estimate. */
+class TransferRate(private var markMs: Long) {
+    private var markBytes = 0L
+    var bytesPerSecond = 0L
+        private set
+
+    fun update(doneBytes: Long, nowMs: Long) {
+        val elapsed = nowMs - markMs
+        if (elapsed < 1000) return
+        val latest = (doneBytes - markBytes) * 1000 / elapsed
+        bytesPerSecond = if (bytesPerSecond == 0L) latest else (bytesPerSecond * 7 + latest * 3) / 10
+        markMs = nowMs
+        markBytes = doneBytes
+    }
 }
 
 /** Finds, downloads and installs releases published on GitHub. */
@@ -102,7 +128,7 @@ class Updater(
             runCatching {
                 val apk = download(update)
                 _state.value = UpdateState.Installing(update)
-                commit(apk)
+                commit(apk, update)
             }.onFailure {
                 _state.value = UpdateState.Failed(it.message ?: "Update failed", update)
             }
@@ -113,6 +139,17 @@ class Updater(
     fun onInstallFailed(message: String) {
         val update = (_state.value as? UpdateState.Installing)?.update
         _state.value = UpdateState.Failed(message, update)
+    }
+
+    /** The system wants the user to approve the install. */
+    fun onConfirmNeeded() {
+        (_state.value as? UpdateState.Installing)?.let { _state.value = it.copy(step = InstallStep.CONFIRM) }
+    }
+
+    /** Back from the system prompt. Declining arrives as a failure right after, so assume it went ahead. */
+    fun onConfirmClosed() {
+        val s = _state.value as? UpdateState.Installing ?: return
+        if (s.step == InstallStep.CONFIRM) _state.value = s.copy(step = InstallStep.INSTALLING)
     }
 
     private suspend fun latestRelease(): AppUpdate? = withContext(Dispatchers.IO) {
@@ -154,6 +191,8 @@ class Updater(
             file.outputStream().use { out ->
                 val buffer = ByteArray(64 * 1024)
                 var done = 0L
+                val rate = TransferRate(SystemClock.elapsedRealtime())
+                var shownAt = 0L
                 val input = body.byteStream()
                 while (true) {
                     val n = input.read(buffer)
@@ -161,7 +200,18 @@ class Updater(
                     out.write(buffer, 0, n)
                     digest.update(buffer, 0, n)
                     done += n
-                    if (total > 0) _state.value = UpdateState.Downloading(update, (done.toFloat() / total).coerceIn(0f, 1f))
+                    val now = SystemClock.elapsedRealtime()
+                    rate.update(done, now)
+                    if (total > 0 && (now - shownAt >= 200 || done >= total)) {
+                        shownAt = now
+                        _state.value = UpdateState.Downloading(
+                            update,
+                            (done.toFloat() / total).coerceIn(0f, 1f),
+                            done,
+                            total,
+                            rate.bytesPerSecond,
+                        )
+                    }
                 }
             }
         }
@@ -177,7 +227,7 @@ class Updater(
         file
     }
 
-    private suspend fun commit(apk: File) = withContext(Dispatchers.IO) {
+    private suspend fun commit(apk: File, update: AppUpdate) = withContext(Dispatchers.IO) {
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
             setAppPackageName(context.packageName)
@@ -200,6 +250,7 @@ class Updater(
                 Intent(context, UpdateInstallReceiver::class.java),
                 flags,
             )
+            _state.value = UpdateState.Installing(update, InstallStep.INSTALLING)
             session.commit(result.intentSender)
         }
     }
@@ -236,6 +287,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+                AppGraph.get(context).updater.onConfirmNeeded()
                 runCatching { context.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
@@ -250,5 +302,14 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                 },
             )
         }
+    }
+}
+
+/** The old process is killed mid-install, so this is the only place that can say it worked. */
+class UpdatedReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull()
+        Toast.makeText(context, "306Tube updated" + (version?.let { " to $it" } ?: ""), Toast.LENGTH_LONG).show()
     }
 }
