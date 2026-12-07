@@ -11,6 +11,7 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Previous always goes back instead of restarting (setting); toast when there is nothing before
 - Picking a video with others queued asks: play now or add to the end
 - Setting to hide rows on Home
+- Settings split into categories
 - Tabs return to their own page from a channel or search results
 - Fixed a stray circle over the search filters
 - Next works with autoplay off (Super-Matter)
