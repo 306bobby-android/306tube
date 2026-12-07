@@ -165,6 +165,7 @@ fun SettingsScreen() {
                 SwitchRow("Hide Shorts", "Remove Shorts from Home, Subscriptions, search and related videos", settings.hideShorts) { update { s -> s.copy(hideShorts = it) } }
                 SwitchRow("Hide watched videos", "Remove videos watched past 80% from Home and related videos", settings.hideWatched) { update { s -> s.copy(hideWatched = it) } }
                 SwitchRow("Hide Mixes", "Remove auto-generated Mix playlists from Home and related videos", settings.hideMixes) { update { s -> s.copy(hideMixes = it) } }
+                SwitchRow("Hide rows on Home", "Remove titled rows such as Primetime Channels and Breaking news from Home", settings.hideHomeRows) { update { s -> s.copy(hideHomeRows = it) } }
             }
 
             item { SettingsHeader("Playback") }

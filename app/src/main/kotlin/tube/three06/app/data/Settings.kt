@@ -78,6 +78,7 @@ data class Settings(
     val hideShorts: Boolean = true,
     val hideWatched: Boolean = true,
     val hideMixes: Boolean = true,
+    val hideHomeRows: Boolean = true,
     val returnYouTubeDislike: Boolean = true,
     val syncHistory: Boolean = true,
     val visitorData: String? = null,
@@ -124,6 +125,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val hideShorts = booleanPreferencesKey("hide_shorts")
         val hideWatched = booleanPreferencesKey("hide_watched")
         val hideMixes = booleanPreferencesKey("hide_mixes")
+        val hideHomeRows = booleanPreferencesKey("hide_home_rows")
         val ryd = booleanPreferencesKey("ryd")
         val syncHistory = booleanPreferencesKey("sync_history")
         val visitorData = stringPreferencesKey("visitor_data")
@@ -170,6 +172,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             hideShorts = p[Keys.hideShorts] ?: d.hideShorts,
             hideWatched = p[Keys.hideWatched] ?: d.hideWatched,
             hideMixes = p[Keys.hideMixes] ?: d.hideMixes,
+            hideHomeRows = p[Keys.hideHomeRows] ?: d.hideHomeRows,
             returnYouTubeDislike = p[Keys.ryd] ?: d.returnYouTubeDislike,
             syncHistory = p[Keys.syncHistory] ?: d.syncHistory,
             visitorData = p[Keys.visitorData],
@@ -223,6 +226,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.hideShorts] = s.hideShorts
             p[Keys.hideWatched] = s.hideWatched
             p[Keys.hideMixes] = s.hideMixes
+            p[Keys.hideHomeRows] = s.hideHomeRows
             p[Keys.ryd] = s.returnYouTubeDislike
             p[Keys.syncHistory] = s.syncHistory
             if (s.visitorData != null) p[Keys.visitorData] = s.visitorData else p.remove(Keys.visitorData)

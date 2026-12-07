@@ -28,6 +28,7 @@ import kotlinx.coroutines.launch
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.FEED_STALE_AFTER_MILLIS
 import tube.three06.app.ui.common.ItemView
+import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.feedColumns
 import tube.three06.app.ui.common.feedItems
 import tube.three06.app.ui.common.Paged
@@ -40,6 +41,7 @@ import tube.three06.app.ui.common.rememberItemClick
 import tube.three06.app.ui.nav.TubeTopBar
 import tube.three06.innertube.model.Item
 import tube.three06.innertube.model.Shelf
+import tube.three06.innertube.model.ShelfKind
 import tube.three06.innertube.model.Video
 import tube.three06.recommend.LocalRecommender
 import tube.three06.recommend.WatchEvent
@@ -114,7 +116,14 @@ fun HomeScreen() {
     val vm = graphViewModel { HomeViewModel(it) }
     val state by vm.feed.state.collectAsStateWithLifecycle()
     val allItems by vm.items.collectAsStateWithLifecycle()
-    val items = allItems.hidingShorts().hidingWatchedAndMixes()
+    val settings by LocalGraph.current.settings.state.collectAsStateWithLifecycle()
+    val hideRows = settings.hideHomeRows
+    val items = allItems.hidingShorts().hidingWatchedAndMixes().let { list ->
+        // Shorts and Mix rows answer to their own switches.
+        remember(list, hideRows) {
+            if (hideRows) list.filterNot { it is Shelf && it.kind != ShelfKind.SHORTS && it.kind != ShelfKind.MIX } else list
+        }
+    }
     val progress by vm.progress.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val onItemClick = rememberItemClick(WatchEvent.Source.HOME)
