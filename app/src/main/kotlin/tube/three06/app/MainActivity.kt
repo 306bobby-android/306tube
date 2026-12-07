@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.nav.TubeApp
 import tube.three06.player.Playback
@@ -33,6 +34,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Playback.ensureService(this)
+        // Not from the Application: a foreground service can't be started while the app is in the background.
+        graph.scope.launch { graph.downloads.resumeInterrupted() }
         graph.sessionTimer.foreground = true
         audioOnlyBefore?.let { graph.player.setAudioOnly(it) }
         audioOnlyBefore = null

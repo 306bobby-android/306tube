@@ -138,6 +138,11 @@ class DownloadRepository(
             ?.let { runCatching { it.readText() }.getOrNull() }
             ?.takeIf { it.isNotBlank() }
 
+    /** Picks up downloads the process died in the middle of; nothing else restarts them. */
+    suspend fun resumeInterrupted() {
+        if (dao.nextPending() != null) kick()
+    }
+
     fun kick() {
         if (worker?.isActive == true) return
         idle.value = false
