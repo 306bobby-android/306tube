@@ -22,6 +22,9 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Optional session timer (Super-Matter), with a limit that stops autoplay
 - Watch later: full list index, creator and progress filters, starred creators, batch removal (Super-Matter)
 - Updater shows download speed, time left and install progress
+- Downloads show time left for each video and the whole queue, with a 13/22 count in the notification
+- Downloads cut off by the app closing resume when it opens
+- Mini-player shows the video instead of its thumbnail
 
 ## 1.1.0
 
