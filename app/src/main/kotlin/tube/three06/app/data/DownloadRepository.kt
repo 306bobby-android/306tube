@@ -39,10 +39,31 @@ class DownloadRepository(
     private var worker: Job? = null
 
     // lives only while yt-dlp runs, so not worth a column
-    private val speed = MutableStateFlow<Pair<String, String>?>(null)
+    private val live = MutableStateFlow<Pair<String, DownloadProgress>?>(null)
 
-    val items: Flow<List<DownloadItem>> = combine(dao.observeAll(), speed) { rows, speed ->
-        rows.mapNotNull { row -> row.toItem(speed?.takeIf { it.first == row.videoId }?.second) }
+    /** What the worker has got through since it last went idle. */
+    private data class Run(val finished: Int = 0, val bytes: Long = 0, val seconds: Long = 0)
+    private val run = MutableStateFlow(Run())
+
+    val items: Flow<List<DownloadItem>> = combine(dao.observeAll(), live) { rows, live ->
+        rows.mapNotNull { row -> row.toItem(live?.takeIf { it.first == row.videoId }?.second) }
+    }
+
+    val queue: Flow<DownloadQueue> = combine(dao.observeAll(), live, run) { rows, live, run ->
+        val pending = rows.filter { it.state == STATE_QUEUED || it.state == STATE_RUNNING }
+        val current = pending.firstOrNull { it.videoId == live?.first }
+        val progress = live?.second?.takeIf { current != null }
+        val currentSeconds = current?.durationSeconds?.takeIf { it > 0 && progress != null && progress.totalBytes > 0 }
+        DownloadQueue(
+            finished = run.finished,
+            total = run.finished + pending.size,
+            etaSeconds = queueEtaSeconds(
+                progress,
+                pending.filter { it !== current }.map { it.durationSeconds },
+                run.bytes + if (currentSeconds != null) progress!!.totalBytes else 0,
+                run.seconds + (currentSeconds ?: 0),
+            ),
+        )
     }
 
     fun hasDownloadsDir(): Boolean = dir.exists()
@@ -120,6 +141,7 @@ class DownloadRepository(
     fun kick() {
         if (worker?.isActive == true) return
         idle.value = false
+        run.value = Run()
         ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java))
         worker = scope.launch(Dispatchers.IO) {
             try {
@@ -156,22 +178,32 @@ class DownloadRepository(
             addOption("-f", formatSelector(row.maxHeight))
         }
         var lastWrite = 0L
+        val tracker = YtDlpProgress(row.durationSeconds, audioFollows = row.maxHeight > 0)
+        var last: DownloadProgress? = null
         val result = runCatching {
-            YoutubeDL.getInstance().execute(request, row.videoId) { progress, _, line ->
+            YoutubeDL.getInstance().execute(request, row.videoId) { _, _, line ->
+                val progress = tracker.onLine(line) ?: return@execute
+                last = progress
                 val now = System.currentTimeMillis()
-                if (progress >= 0f && now - lastWrite > 500) {
+                if (now - lastWrite > 500) {
                     lastWrite = now
-                    // "[download]  42.0% of 10.00MiB at 1.23MiB/s ETA 00:05"
-                    SPEED.find(line)?.let { speed.value = row.videoId to it.groupValues[1].replace("iB", "B") }
-                    runBlocking { dao.setPercent(row.videoId, progress.toInt().coerceIn(0, 100)) }
+                    live.value = row.videoId to progress
+                    runBlocking { dao.setPercent(row.videoId, (progress.fraction * 100).toInt().coerceIn(0, 100)) }
                 }
             }
         }
-        speed.value = null
+        live.value = null
+        // A paused or removed download didn't finish; it is counted when it does.
+        val current = dao.byId(row.videoId)
+        if (current != null && current.state != STATE_PAUSED) {
+            val seconds = row.durationSeconds?.takeIf { result.isSuccess && it > 0 && (last?.totalBytes ?: 0) > 0 }
+            run.value = run.value.let {
+                Run(it.finished + 1, it.bytes + if (seconds != null) last!!.totalBytes else 0, it.seconds + (seconds ?: 0))
+            }
+        }
         result.onFailure { e ->
             Log.w(TAG, "yt-dlp failed for ${row.videoId}", e)
             // Removing or pausing a download kills the process; the row is gone or marked paused then.
-            val current = dao.byId(row.videoId)
             if (current != null && current.state != STATE_PAUSED) {
                 dao.setState(
                     row.videoId,
@@ -219,7 +251,7 @@ class DownloadRepository(
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
     }
 
-    private fun DownloadEntity.toItem(speed: String?): DownloadItem? {
+    private fun DownloadEntity.toItem(progress: DownloadProgress?): DownloadItem? {
         val video = VideoJson.decode(videoJson) ?: return null
         return DownloadItem(
             video = video,
@@ -238,7 +270,8 @@ class DownloadRepository(
             percent = percent,
             bytes = listOfNotNull(videoPath, audioPath).sumOf { File(it).length() },
             error = error,
-            speed = speed.takeIf { state == STATE_RUNNING },
+            bytesPerSecond = progress?.bytesPerSecond?.takeIf { it > 0 && state == STATE_RUNNING },
+            etaSeconds = progress?.etaSeconds?.takeIf { state == STATE_RUNNING },
         )
     }
 
@@ -249,8 +282,6 @@ class DownloadRepository(
         const val STATE_PAUSED = "paused"
         const val STATE_DONE = "done"
         const val STATE_FAILED = "failed"
-
-        private val SPEED = Regex("""at\s+([\d.]+\s?[KMG]?i?B/s)""")
 
         private val VIDEO_EXTENSIONS = setOf("mp4", "webm", "mkv")
         private val AUDIO_EXTENSIONS = setOf("m4a", "opus", "ogg", "mp3", "weba")

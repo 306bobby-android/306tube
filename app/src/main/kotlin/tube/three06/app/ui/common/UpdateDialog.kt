@@ -24,6 +24,7 @@ import java.util.Locale
 import tube.three06.app.data.InstallStep
 import tube.three06.app.data.UpdateState
 import tube.three06.app.data.Updater
+import tube.three06.app.data.timeLeft
 
 @Composable
 fun UpdateDialog(updater: Updater) {
@@ -129,9 +130,3 @@ private fun downloadLine(s: UpdateState.Downloading): String = buildString {
 }
 
 private fun megabytes(bytes: Long) = String.format(Locale.US, "%.1f", bytes / (1L shl 20).toDouble())
-
-internal fun timeLeft(seconds: Long): String = when {
-    seconds < 60 -> "${seconds.coerceAtLeast(1)} s"
-    seconds < 3600 -> "${seconds / 60} min ${seconds % 60} s"
-    else -> "${seconds / 3600} h ${seconds % 3600 / 60} min"
-}

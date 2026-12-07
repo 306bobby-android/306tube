@@ -24,6 +24,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
@@ -31,6 +32,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import tube.three06.app.data.DownloadItem
+import tube.three06.app.data.DownloadQueue
+import tube.three06.app.data.progressLine
+import tube.three06.app.data.timeLeft
 import tube.three06.app.ui.common.EmptyBox
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalMessages
@@ -46,7 +50,16 @@ fun DownloadsScreen() {
     val graph = LocalGraph.current
     val play = LocalPlay.current
     val message = LocalMessages.current
-    val items by graph.downloads.items.collectAsStateWithLifecycle(emptyList())
+    val newestFirst by graph.downloads.items.collectAsStateWithLifecycle(emptyList())
+    // Running, then the queue in the order it will be worked through, then everything else.
+    val items = remember(newestFirst) {
+        val waiting = setOf(DownloadItem.State.QUEUED, DownloadItem.State.WAITING_FOR_WIFI)
+        newestFirst.filter { it.state == DownloadItem.State.RUNNING } +
+            newestFirst.filter { it.state in waiting }.asReversed() +
+            newestFirst.filter { it.state != DownloadItem.State.RUNNING && it.state !in waiting }
+    }
+    val queue by graph.downloads.queue.collectAsStateWithLifecycle(DownloadQueue())
+    val active = items.any { it.state == DownloadItem.State.RUNNING }
 
     Scaffold(topBar = { TubeTopBar("Downloads", showBack = true, showSearch = false) }) { padding ->
         if (items.isEmpty()) {
@@ -58,6 +71,24 @@ fun DownloadsScreen() {
             return@Scaffold
         }
         LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            if (active && queue.total > 1) {
+                item(key = "queue") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+                        Text(
+                            "Downloading ${queue.position} of ${queue.total}" +
+                                (queue.etaSeconds?.let { " · about ${timeLeft(it)} left" } ?: ""),
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        LinearProgressIndicator(
+                            progress = {
+                                val current = items.firstOrNull { it.state == DownloadItem.State.RUNNING }?.percent ?: 0
+                                (queue.finished + current / 100f) / queue.total
+                            },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
             items(items, key = { it.video.id }) { item ->
                 Column(
                     Modifier
@@ -128,7 +159,8 @@ private fun statusLine(item: DownloadItem): String {
     return when (item.state) {
         DownloadItem.State.DONE -> "${item.qualityLabel} · Downloaded$size"
         DownloadItem.State.RUNNING ->
-            "${item.qualityLabel} · ${item.percent}%" + (item.speed?.let { " · $it" } ?: "")
+            // No quality here: the line is cut off at one row and the time left matters more.
+            item.progressLine()
         DownloadItem.State.PAUSED -> "${item.qualityLabel} · Paused · ${item.percent}%"
         DownloadItem.State.QUEUED -> "${item.qualityLabel} · Queued"
         DownloadItem.State.WAITING_FOR_WIFI -> "${item.qualityLabel} · Waiting for Wi-Fi"

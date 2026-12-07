@@ -17,6 +17,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import tube.three06.app.App
@@ -31,22 +32,27 @@ class DownloadService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val repo = (application as App).graph.downloads
         DownloadNotifications.ensureChannel(this)
-        startInForeground(buildNotification("Preparing download…", null, null))
+        startInForeground(buildNotification("Downloading", "Preparing download…", null, null, null))
         scope.launch {
             val updates = launch {
-                repo.items.collect { items ->
+                combine(repo.items, repo.queue) { items, queue -> items to queue }.collect { (items, queue) ->
                     val running = items.firstOrNull { it.state == DownloadItem.State.RUNNING }
-                    val queued = items.count {
-                        it.state == DownloadItem.State.QUEUED || it.state == DownloadItem.State.WAITING_FOR_WIFI
-                    }
+                    val waiting = items.any { it.state == DownloadItem.State.WAITING_FOR_WIFI }
+                    val several = queue.total > 1
                     val text = when {
-                        running != null ->
-                            listOfNotNull("${running.percent}%", running.speed, running.video.title).joinToString(" · ")
-                        queued > 0 -> "Waiting for Wi-Fi"
+                        running != null -> "${running.progressLine()} · ${running.video.title}"
+                        waiting -> "Waiting for Wi-Fi"
                         else -> "Finishing…"
-                    } + if (queued > 0 && running != null) " · $queued more queued" else ""
-                    getSystemService(NotificationManager::class.java)
-                        .notify(NOTIFICATION_ID, buildNotification(text, running?.percent, running?.video?.id))
+                    }
+                    val notification = buildNotification(
+                        if (several) "Downloading ${queue.position}/${queue.total}" else "Downloading",
+                        text,
+                        // The queue's time left; with one download the text already has it.
+                        queue.etaSeconds?.takeIf { several }?.let { "${timeLeft(it)} left" },
+                        running?.percent,
+                        running?.video?.id,
+                    )
+                    getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification)
                 }
             }
             repo.idle.first { it }
@@ -71,18 +77,19 @@ class DownloadService : Service() {
         }
     }
 
-    private fun buildNotification(text: String, percent: Int?, videoId: String?): Notification {
+    private fun buildNotification(title: String, text: String, subText: String?, percent: Int?, videoId: String?): Notification {
         val open = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_DOWNLOADS, true),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        if (Build.VERSION.SDK_INT >= 36) return progressNotification(text, percent, videoId, open)
+        if (Build.VERSION.SDK_INT >= 36) return progressNotification(title, text, subText, percent, videoId, open)
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("Downloading")
+            .setContentTitle(title)
             .setContentText(text)
+            .setSubText(subText)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(open)
@@ -95,13 +102,21 @@ class DownloadService : Service() {
     }
 
     @RequiresApi(36)
-    private fun progressNotification(text: String, percent: Int?, videoId: String?, open: PendingIntent): Notification {
+    private fun progressNotification(
+        title: String,
+        text: String,
+        subText: String?,
+        percent: Int?,
+        videoId: String?,
+        open: PendingIntent,
+    ): Notification {
         val style = Notification.ProgressStyle()
         if (percent != null) style.setProgress(percent) else style.setProgressIndeterminate(true)
         val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_download)
-            .setContentTitle("Downloading")
+            .setContentTitle(title)
             .setContentText(text)
+            .setSubText(subText)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(open)
