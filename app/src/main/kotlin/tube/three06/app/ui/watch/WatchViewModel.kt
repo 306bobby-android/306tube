@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tube.three06.app.data.Settings
+import tube.three06.app.data.useLocalRecommender
 import tube.three06.app.data.api.Branding
 import tube.three06.app.data.api.RydVotes
 import tube.three06.app.di.AppGraph
@@ -143,7 +144,7 @@ class WatchViewModel(private val graph: AppGraph) : ViewModel() {
     }
 
     private suspend fun pickNextUp(videoId: String, d: VideoDetails) {
-        val fromRecommender = if (!signedIn.value && settings.value.recommenderEnabled) {
+        val fromRecommender = if (settings.value.useLocalRecommender(signedIn.value)) {
             runCatching { graph.recommender.relatedTo(videoId) }.getOrDefault(emptyList())
         } else {
             emptyList()

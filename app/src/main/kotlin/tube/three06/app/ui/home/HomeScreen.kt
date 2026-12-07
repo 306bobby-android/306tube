@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tube.three06.app.data.useLocalRecommender
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.FEED_STALE_AFTER_MILLIS
 import tube.three06.app.ui.common.ItemView
@@ -50,10 +51,12 @@ import tube.three06.recommend.WatchEvent
 class HomeViewModel(private val graph: AppGraph) : ViewModel() {
     private val identity: Flow<String?> = graph.session.credentials.map { it.identity }.distinctUntilChanged()
 
+    private fun useRecommender() = graph.settings.current.useLocalRecommender(graph.session.current.signedIn)
+
     val feed: Paged<Item> = Paged(viewModelScope, ::itemKey) { continuation ->
         when {
+            useRecommender() -> graph.recommender.homeFeed(continuation)
             graph.session.current.signedIn -> graph.youTube.home(continuation)
-            graph.settings.current.recommenderEnabled -> graph.recommender.homeFeed(continuation)
             else -> graph.youTube.trending(continuation)
         }
     }
@@ -75,12 +78,12 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
 
     fun reasonOf(video: Video): String? =
-        if (graph.session.current.signedIn) null
+        if (!useRecommender()) null
         else (graph.recommender as? LocalRecommender)?.reasonFor(video.id)
 
     fun refresh() {
         viewModelScope.launch {
-            if (!graph.session.current.signedIn && graph.settings.current.recommenderEnabled) {
+            if (useRecommender()) {
                 graph.recommender.invalidate()
             }
             feed.refresh()
@@ -91,7 +94,7 @@ class HomeViewModel(private val graph: AppGraph) : ViewModel() {
         feed.load()
         viewModelScope.launch { identity.drop(1).collect { feed.refresh() } }
         viewModelScope.launch {
-            graph.settings.flow.map { it.recommenderEnabled }.distinctUntilChanged().drop(1).collect { feed.refresh() }
+            graph.settings.flow.map { it.recommenderEnabled to it.signedInRecommender }.distinctUntilChanged().drop(1).collect { feed.refresh() }
         }
     }
 

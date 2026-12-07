@@ -256,6 +256,11 @@ fun SettingsScreen() {
                     "When signed out, build Home from your local history and subscriptions. Off shows Trending.",
                     settings.recommenderEnabled,
                 ) { update { s -> s.copy(recommenderEnabled = it) } }
+                SwitchRow(
+                    "On-device recommendations when signed in",
+                    "Build Home and up next from your local history instead of YouTube's feed",
+                    settings.signedInRecommender,
+                ) { update { s -> s.copy(signedInRecommender = it) } }
                 SwitchRow("SponsorBlock", "Skip sponsored and other crowd-marked segments", settings.sponsorBlock) { update { s -> s.copy(sponsorBlock = it) } }
                 SwitchRow("Show length without skipped segments", "Next to the duration in the player", settings.adjustedDuration, enabled = settings.sponsorBlock) { update { s -> s.copy(adjustedDuration = it) } }
                 ListItem(

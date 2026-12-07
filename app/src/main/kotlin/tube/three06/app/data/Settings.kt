@@ -64,6 +64,7 @@ data class Settings(
     val pauseRewind: Boolean = false,
     val backgroundAudioOnly: Boolean = false,
     val adjustedDuration: Boolean = false,
+    val signedInRecommender: Boolean = false,
     val swipeBrightness: Boolean = true,
     val swipeVolume: Boolean = true,
     val swipeSeek: Boolean = true,
@@ -115,6 +116,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val pauseRewind = booleanPreferencesKey("pause_rewind")
         val backgroundAudioOnly = booleanPreferencesKey("background_audio_only")
         val adjustedDuration = booleanPreferencesKey("adjusted_duration")
+        val signedInRecommender = booleanPreferencesKey("signed_in_recommender")
         val swipeBrightness = booleanPreferencesKey("swipe_brightness")
         val swipeVolume = booleanPreferencesKey("swipe_volume")
         val swipeSeek = booleanPreferencesKey("swipe_seek")
@@ -165,6 +167,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             pauseRewind = p[Keys.pauseRewind] ?: d.pauseRewind,
             backgroundAudioOnly = p[Keys.backgroundAudioOnly] ?: d.backgroundAudioOnly,
             adjustedDuration = p[Keys.adjustedDuration] ?: d.adjustedDuration,
+            signedInRecommender = p[Keys.signedInRecommender] ?: d.signedInRecommender,
             swipeBrightness = p[Keys.swipeBrightness] ?: d.swipeBrightness,
             swipeVolume = p[Keys.swipeVolume] ?: d.swipeVolume,
             swipeSeek = p[Keys.swipeSeek] ?: d.swipeSeek,
@@ -224,6 +227,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.pauseRewind] = s.pauseRewind
             p[Keys.backgroundAudioOnly] = s.backgroundAudioOnly
             p[Keys.adjustedDuration] = s.adjustedDuration
+            p[Keys.signedInRecommender] = s.signedInRecommender
             p[Keys.swipeBrightness] = s.swipeBrightness
             p[Keys.swipeVolume] = s.swipeVolume
             p[Keys.swipeSeek] = s.swipeSeek
@@ -252,3 +256,5 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         }
     }
 }
+/** Signed out it is the default feed; signed in it replaces YouTube's only when asked for. */
+fun Settings.useLocalRecommender(signedIn: Boolean): Boolean = if (signedIn) signedInRecommender else recommenderEnabled
