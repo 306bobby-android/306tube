@@ -314,7 +314,8 @@ class ExoPlayerController(
             transientId = null
             _queue.update { it.copy(currentIndex = index) }
             load(0L)
-        } else if (_state.value.autoplay) {
+        } else {
+            // Asked for by hand, so the autoplay switch doesn't apply.
             requestAutoplay(countdown = false)
         }
     }
