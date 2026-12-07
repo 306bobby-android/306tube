@@ -247,11 +247,20 @@ private fun Shell(
         var navBarHeight by remember { mutableIntStateOf(0) }
         val hasMedia = playerState.current != null
 
+        // Only a tab's own page is saved and restored. From a channel or a results page the tab
+        // opens fresh, since restoring would land straight back on the page being left.
+        val atTabRoot = Tab.entries.any { it.route == route?.substringBefore('?') } &&
+            backStack?.arguments?.getString("q").isNullOrBlank()
         val onTab: (Tab) -> Unit = { tab ->
-            navController.navigate(tab.route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+            val start = navController.graph.findStartDestination()
+            if (tab.route == start.route) {
+                navController.popBackStack(start.id, inclusive = false, saveState = atTabRoot)
+            } else {
+                navController.navigate(tab.route) {
+                    popUpTo(start.id) { saveState = atTabRoot }
+                    launchSingleTop = true
+                    restoreState = atTabRoot
+                }
             }
         }
         val isSelected: (Tab) -> Boolean = { tab ->
