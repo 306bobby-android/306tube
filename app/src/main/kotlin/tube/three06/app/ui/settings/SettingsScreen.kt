@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -49,8 +50,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +106,8 @@ fun SettingsScreen() {
     var sbCategories by remember { mutableStateOf(false) }
     var licenses by remember { mutableStateOf(false) }
     var section by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
+    // The category a page was opened from, so Back lands on it again.
+    var cameFrom by rememberSaveable { mutableStateOf<SettingsSection?>(null) }
     BackHandler(section != null) { section = null }
 
     fun update(transform: (Settings) -> Settings) = scope.launch { graph.settings.update(transform) }
@@ -174,14 +180,33 @@ fun SettingsScreen() {
     ) { padding ->
         // Rebuilt per page so each one opens at its top.
         key(section) {
-            LazyColumn(Modifier.fillMaxSize().padding(padding)) {
+            // A remote has nothing to move from until something holds focus; the first press would land on the rail.
+            val firstRow = remember { FocusRequester() }
+            if (isTv) {
+                LaunchedEffect(Unit) {
+                    withFrameNanos { }
+                    runCatching { firstRow.requestFocus() }
+                }
+            }
+            val categories = SettingsSection.entries.filter { it != SettingsSection.GESTURES || !isTv }
+            val focused = cameFrom?.takeIf { it in categories } ?: categories.first()
+            LazyColumn(
+                // On a page the list takes the request and hands it to its first row.
+                Modifier.fillMaxSize().padding(padding).then(if (section != null) Modifier.focusRequester(firstRow) else Modifier),
+                rememberLazyListState(if (section == null) categories.indexOf(focused) else 0),
+            ) {
                 when (section) {
-                    null -> items(SettingsSection.entries.filter { it != SettingsSection.GESTURES || !isTv }) { s ->
+                    null -> items(categories) { s ->
                         ListItem(
                             headlineContent = { Text(s.title) },
                             supportingContent = { Text(s.summary) },
                             leadingContent = { Icon(s.icon, null) },
-                            modifier = Modifier.clickable { section = s },
+                            modifier = Modifier
+                                .then(if (s == focused) Modifier.focusRequester(firstRow) else Modifier)
+                                .clickable {
+                                    cameFrom = s
+                                    section = s
+                                },
                         )
                     }
                     SettingsSection.APPEARANCE -> item {
@@ -283,7 +308,7 @@ fun SettingsScreen() {
                             "Stop autoplay after",
                             settings.sessionStopAutoplayMinutes,
                             listOf(0, 15, 30, 45, 60, 90, 120, 180),
-                            { if (it == 0) "Off" else "$it minutes in a session; the current video finishes" },
+                            { if (it == 0) "Off" else "$it minutes of session time" },
                         ) { update { s -> s.copy(sessionStopAutoplayMinutes = it) } }
                     }
                     SettingsSection.GESTURES -> item {
