@@ -24,10 +24,10 @@ internal class SessionClock(private val idleResetMs: Long = 10 * 60_000L) {
     private var idleSinceMs: Long? = null
 
     fun tick(nowMs: Long, active: Boolean): Long {
+        if (wasActive) elapsedMs += (nowMs - lastMs).coerceAtLeast(0L)
         if (active) {
             val idleSince = idleSinceMs
             if (idleSince != null && nowMs - idleSince > idleResetMs) elapsedMs = 0L
-            if (wasActive) elapsedMs += (nowMs - lastMs).coerceAtLeast(0L)
             idleSinceMs = null
         } else if (idleSinceMs == null) {
             idleSinceMs = nowMs

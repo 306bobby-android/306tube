@@ -69,6 +69,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(project(":innertube"))
     implementation(project(":player"))
     implementation(project(":cast"))
