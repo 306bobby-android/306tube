@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -291,15 +292,14 @@ private fun MiniPlayer(state: PlayerState, modifier: Modifier, onExpand: () -> U
             },
             modifier = Modifier.fillMaxWidth().height(2.dp),
         )
-        Row(
-            Modifier.fillMaxSize().padding(start = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Thumb(
-                video.thumbnailUrl,
-                Modifier.width(86.dp).fillMaxHeight().padding(vertical = 6.dp),
-                shape = RoundedCornerShape(6.dp),
-            )
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            val picture = Modifier.fillMaxHeight().aspectRatio(16f / 9f)
+            val hasFrames = state.status == PlayerState.Status.READY || state.status == PlayerState.Status.BUFFERING
+            if (hasFrames && !state.audioOnly) {
+                PlayerSurface(picture)
+            } else {
+                Thumb(video.thumbnailUrl, picture, shape = RoundedCornerShape(0.dp))
+            }
             Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(
                     video.title,
