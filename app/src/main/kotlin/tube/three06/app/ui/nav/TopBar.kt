@@ -1,5 +1,6 @@
 package tube.three06.app.ui.nav
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
@@ -17,12 +18,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import tube.three06.app.ui.common.Avatar
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
 import tube.three06.app.ui.common.LocalNavigator
+import tube.three06.app.ui.common.SessionTimerChip
 
 interface ShellActions {
     fun openAccounts()
@@ -51,6 +54,7 @@ fun TubeTopBar(
             if (showBack) IconButton(onClick = { navigator.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
         },
         actions = {
+            SessionTimerChip(Modifier.padding(end = 4.dp))
             actions()
             if (!LocalIsTv.current) {
                 IconButton(onClick = { shell.openCast() }) {

@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
 import tube.three06.app.ui.common.LocalGraph
+import tube.three06.app.ui.common.SessionTimerChip
 import tube.three06.app.ui.common.LocalIsTv
 import tube.three06.app.ui.common.LocalMessages
 import tube.three06.app.ui.common.LocalPlaylistChooser
@@ -388,6 +389,7 @@ fun PlayerControls(
                     } else {
                         Spacer(Modifier.weight(1f))
                     }
+                    SessionTimerChip(Modifier.padding(horizontal = 4.dp), overVideo = true)
                     val current = state.current
                     if (tvVm != null && current != null) {
                         IconButton(onClick = { panel = TvPanel.DESCRIPTION }, modifier = Modifier.focusHighlight()) {

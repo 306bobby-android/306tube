@@ -114,6 +114,7 @@ class ExoPlayerController(
     // The video last started by a tap or by autoplay. Backing out of it drops it from the queue.
     private var transientId: String? = null
     private var alwaysPrevious = true
+    private var autoAdvance = true
 
     private var preferredCaption: String? = null
     private var preferredAudio: String? = null
@@ -515,6 +516,7 @@ class ExoPlayerController(
         _state.update {
             it.copy(status = PlayerState.Status.ENDED, isPlaying = false, positionMs = it.durationMs)
         }
+        if (!autoAdvance) return
         val index = nextIndex()
         if (index != null) {
             transientId = null
@@ -598,6 +600,11 @@ class ExoPlayerController(
     }
 
     override fun setAlwaysPrevious(enabled: Boolean) = onMain { alwaysPrevious = enabled }
+
+    override fun setAutoAdvance(enabled: Boolean) = onMain {
+        autoAdvance = enabled
+        if (!enabled) cancelUpNext()
+    }
 
     override fun setAutoplayCountdown(millis: Long) = onMain {
         _state.update { it.copy(autoplayCountdownMs = millis.coerceAtLeast(0L)) }

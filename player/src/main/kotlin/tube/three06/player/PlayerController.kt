@@ -99,6 +99,9 @@ interface PlayerController {
     fun setAutoplay(enabled: Boolean)
     fun setAutoplayCountdown(millis: Long)
     fun setAlwaysPrevious(enabled: Boolean)
+
+    /** Off leaves the player on the finished video: no next in queue, no autoplay. */
+    fun setAutoAdvance(enabled: Boolean)
     fun setAudioOnly(enabled: Boolean)
     fun setSkipSegments(videoId: String, segments: List<SkipSegment>)
 

@@ -33,6 +33,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Playback.ensureService(this)
+        graph.sessionTimer.foreground = true
         audioOnlyBefore?.let { graph.player.setAudioOnly(it) }
         audioOnlyBefore = null
     }
@@ -77,6 +78,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        graph.sessionTimer.foreground = false
         if (isInPictureInPictureMode) return
         val settings = graph.settings.current
         val state = graph.player.state.value

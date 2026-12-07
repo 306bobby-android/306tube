@@ -49,6 +49,8 @@ object SponsorBlockCategories {
     )
 }
 
+enum class SessionTimerSize { SMALL, MEDIUM, LARGE }
+
 data class Settings(
     val theme: ThemeMode = ThemeMode.DARK,
     val dynamicColor: Boolean = true,
@@ -64,6 +66,9 @@ data class Settings(
     val pauseRewind: Boolean = false,
     val backgroundAudioOnly: Boolean = false,
     val adjustedDuration: Boolean = false,
+    val sessionTimer: Boolean = false,
+    val sessionTimerSize: SessionTimerSize = SessionTimerSize.MEDIUM,
+    val sessionStopAutoplayMinutes: Int = 0,
     val signedInRecommender: Boolean = false,
     val swipeBrightness: Boolean = true,
     val swipeVolume: Boolean = true,
@@ -116,6 +121,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val pauseRewind = booleanPreferencesKey("pause_rewind")
         val backgroundAudioOnly = booleanPreferencesKey("background_audio_only")
         val adjustedDuration = booleanPreferencesKey("adjusted_duration")
+        val sessionTimer = booleanPreferencesKey("session_timer")
+        val sessionTimerSize = stringPreferencesKey("session_timer_size")
+        val sessionStopAutoplay = intPreferencesKey("session_stop_autoplay")
         val signedInRecommender = booleanPreferencesKey("signed_in_recommender")
         val swipeBrightness = booleanPreferencesKey("swipe_brightness")
         val swipeVolume = booleanPreferencesKey("swipe_volume")
@@ -167,6 +175,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             pauseRewind = p[Keys.pauseRewind] ?: d.pauseRewind,
             backgroundAudioOnly = p[Keys.backgroundAudioOnly] ?: d.backgroundAudioOnly,
             adjustedDuration = p[Keys.adjustedDuration] ?: d.adjustedDuration,
+            sessionTimer = p[Keys.sessionTimer] ?: d.sessionTimer,
+            sessionTimerSize = p[Keys.sessionTimerSize]?.let { runCatching { SessionTimerSize.valueOf(it) }.getOrNull() }
+                ?: d.sessionTimerSize,
+            sessionStopAutoplayMinutes = p[Keys.sessionStopAutoplay] ?: d.sessionStopAutoplayMinutes,
             signedInRecommender = p[Keys.signedInRecommender] ?: d.signedInRecommender,
             swipeBrightness = p[Keys.swipeBrightness] ?: d.swipeBrightness,
             swipeVolume = p[Keys.swipeVolume] ?: d.swipeVolume,
@@ -227,6 +239,9 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.pauseRewind] = s.pauseRewind
             p[Keys.backgroundAudioOnly] = s.backgroundAudioOnly
             p[Keys.adjustedDuration] = s.adjustedDuration
+            p[Keys.sessionTimer] = s.sessionTimer
+            p[Keys.sessionTimerSize] = s.sessionTimerSize.name
+            p[Keys.sessionStopAutoplay] = s.sessionStopAutoplayMinutes
             p[Keys.signedInRecommender] = s.signedInRecommender
             p[Keys.swipeBrightness] = s.swipeBrightness
             p[Keys.swipeVolume] = s.swipeVolume
@@ -256,5 +271,6 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         }
     }
 }
+
 /** Signed out it is the default feed; signed in it replaces YouTube's only when asked for. */
 fun Settings.useLocalRecommender(signedIn: Boolean): Boolean = if (signedIn) signedInRecommender else recommenderEnabled

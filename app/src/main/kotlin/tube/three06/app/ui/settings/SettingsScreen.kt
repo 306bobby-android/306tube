@@ -45,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import tube.three06.app.data.ResumeMode
 import tube.three06.app.data.RoomScreenStore
+import tube.three06.app.data.SessionTimerSize
 import tube.three06.app.data.Settings
 import tube.three06.app.data.SponsorBlockCategories
 import tube.three06.app.data.StreamResolverChoice
@@ -166,6 +167,25 @@ fun SettingsScreen() {
                 SwitchRow("Hide watched videos", "Remove videos watched past 80% from Home and related videos", settings.hideWatched) { update { s -> s.copy(hideWatched = it) } }
                 SwitchRow("Hide Mixes", "Remove auto-generated Mix playlists from Home and related videos", settings.hideMixes) { update { s -> s.copy(hideMixes = it) } }
                 SwitchRow("Hide rows on Home", "Remove titled rows such as Primetime Channels and Breaking news from Home", settings.hideHomeRows) { update { s -> s.copy(hideHomeRows = it) } }
+            }
+
+            item { SettingsHeader("Session") }
+            item {
+                SwitchRow("Session timer", "Show how long you have been using 306Tube, background playback included", settings.sessionTimer) { update { s -> s.copy(sessionTimer = it) } }
+                if (settings.sessionTimer) {
+                    ChoiceRow(
+                        "Session timer size",
+                        settings.sessionTimerSize,
+                        SessionTimerSize.entries,
+                        { it.name.lowercase().replaceFirstChar(Char::uppercase) },
+                    ) { update { s -> s.copy(sessionTimerSize = it) } }
+                }
+                ChoiceRow(
+                    "Stop autoplay after",
+                    settings.sessionStopAutoplayMinutes,
+                    listOf(0, 15, 30, 45, 60, 90, 120, 180),
+                    { if (it == 0) "Off" else "$it minutes in a session; the current video finishes" },
+                ) { update { s -> s.copy(sessionStopAutoplayMinutes = it) } }
             }
 
             item { SettingsHeader("Playback") }

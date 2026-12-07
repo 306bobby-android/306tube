@@ -209,6 +209,7 @@ private fun Shell(
         navController.currentBackStackEntryFlow.collect { graph.overlay.collapse() }
     }
     LaunchedEffect(Unit) { graph.playbackObserver.messages.collect { message(it) } }
+    LaunchedEffect(Unit) { graph.sessionTimer.messages.collect { message(it) } }
     LaunchedEffect(Unit) { castVm.error.collect { if (it != null) message(it) } }
     LaunchedEffect(castConnected) { if (castConnected) graph.player.pause() }
 

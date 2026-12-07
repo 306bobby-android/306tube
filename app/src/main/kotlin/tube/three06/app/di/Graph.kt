@@ -21,6 +21,7 @@ import tube.three06.app.data.LocalLibraryRepository
 import tube.three06.app.data.PlaybackObserver
 import tube.three06.app.data.RoomRecommenderStore
 import tube.three06.app.data.RoomScreenStore
+import tube.three06.app.data.SessionTimer
 import tube.three06.app.data.SettingsRepository
 import tube.three06.app.data.StreamResolverChoice
 import tube.three06.app.data.Updater
@@ -127,6 +128,8 @@ class AppGraph private constructor(val context: Context) {
     }
 
     val updater = Updater(context, http, settings, scope)
+
+    val sessionTimer = SessionTimer(settings, player, scope)
 
     // A TV is the thing you cast to; phones keep the sender side only.
     val castReceiver: CastReceiver? = if (isTv) CastReceiver(this) else null
