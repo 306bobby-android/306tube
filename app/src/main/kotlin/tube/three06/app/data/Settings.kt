@@ -64,7 +64,7 @@ data class Settings(
     val resume: ResumeMode = ResumeMode.ALWAYS,
     val resumeRewindSeconds: Int = 0,
     val pauseRewind: Boolean = false,
-    val backgroundAudioOnly: Boolean = false,
+    val backgroundAudioOnly: Boolean = true,
     val adjustedDuration: Boolean = false,
     val sessionTimer: Boolean = false,
     val sessionTimerSize: SessionTimerSize = SessionTimerSize.MEDIUM,

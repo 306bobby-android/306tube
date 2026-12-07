@@ -15,7 +15,7 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Fixed a stray circle over the search filters
 - Next works with autoplay off (Super-Matter)
 - Optional rewind on resume and after a pause (Super-Matter)
-- Optional audio only in the background (Super-Matter)
+- Audio only in the background, on by default (Super-Matter)
 - Optional duration without SponsorBlock segments (Super-Matter)
 - Optional on-device recommendations when signed in (Super-Matter)
 - Optional session timer (Super-Matter), with a limit that stops autoplay
