@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,11 +15,14 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -34,8 +39,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tube.three06.app.data.WatchLaterSnapshot
+import tube.three06.app.data.mergeWatchLaterHead
 import tube.three06.app.di.AppGraph
 import tube.three06.app.ui.common.ErrorBox
 import tube.three06.app.ui.common.Load
@@ -50,43 +67,90 @@ import tube.three06.app.ui.common.best
 import tube.three06.app.ui.common.describe
 import tube.three06.app.ui.common.graphViewModel
 import tube.three06.app.ui.nav.TubeTopBar
+import tube.three06.innertube.model.Page
 import tube.three06.innertube.model.PlaylistPage
 import tube.three06.innertube.model.Video
 import tube.three06.recommend.WatchEvent
 
 @Composable
+private fun <T> FilterMenu(label: String, options: List<T>, text: (T) -> String, onPick: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        OutlinedButton(onClick = { expanded = true }) { Text(label, maxLines = 1) }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(text(option)) }, onClick = {
+                    onPick(option)
+                    expanded = false
+                })
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun WatchLaterControls(
     sort: WatchLaterSort,
     duration: WatchLaterDuration,
+    progress: WatchLaterProgress,
+    creator: WatchLaterCreator,
+    creators: List<CreatorCount>,
     onSort: (WatchLaterSort) -> Unit,
     onDuration: (WatchLaterDuration) -> Unit,
+    onProgress: (WatchLaterProgress) -> Unit,
+    onCreator: (WatchLaterCreator) -> Unit,
+    onStar: (String, Boolean) -> Unit,
 ) {
-    var sortExpanded by remember { mutableStateOf(false) }
-    var durationExpanded by remember { mutableStateOf(false) }
-    Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    var creatorExpanded by remember { mutableStateOf(false) }
+    FlowRow(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterMenu(sort.label, WatchLaterSort.entries, { it.label }, onSort)
+        FilterMenu(duration.label, WatchLaterDuration.entries, { it.label }, onDuration)
+        FilterMenu(progress.label, WatchLaterProgress.entries, { it.label }, onProgress)
         Box {
-            OutlinedButton(onClick = { sortExpanded = true }) { Text(sort.label) }
-            DropdownMenu(expanded = sortExpanded, onDismissRequest = { sortExpanded = false }) {
-                WatchLaterSort.entries.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
-                        onSort(option)
-                        sortExpanded = false
-                    })
-                }
+            val label = when (creator) {
+                WatchLaterCreator.All -> "All creators"
+                WatchLaterCreator.OneOff -> "One-video creators"
+                is WatchLaterCreator.Channel -> creators.firstOrNull { it.channel.id == creator.id }?.channel?.name ?: "Creator"
             }
-        }
-        Box {
-            OutlinedButton(onClick = { durationExpanded = true }) { Text(duration.label) }
-            DropdownMenu(expanded = durationExpanded, onDismissRequest = { durationExpanded = false }) {
-                WatchLaterDuration.entries.forEach { option ->
-                    DropdownMenuItem(text = { Text(option.label) }, onClick = {
-                        onDuration(option)
-                        durationExpanded = false
-                    })
+            OutlinedButton(onClick = { creatorExpanded = true }) { Text(label, maxLines = 1) }
+            DropdownMenu(expanded = creatorExpanded, onDismissRequest = { creatorExpanded = false }) {
+                DropdownMenuItem(text = { Text("All creators") }, onClick = {
+                    onCreator(WatchLaterCreator.All)
+                    creatorExpanded = false
+                })
+                DropdownMenuItem(text = { Text("One-video creators") }, onClick = {
+                    onCreator(WatchLaterCreator.OneOff)
+                    creatorExpanded = false
+                })
+                creators.forEach { c ->
+                    val id = c.channel.id ?: return@forEach
+                    DropdownMenuItem(
+                        text = { Text("${c.channel.name} · ${c.count}", maxLines = 1) },
+                        onClick = {
+                            onCreator(WatchLaterCreator.Channel(id))
+                            creatorExpanded = false
+                        },
+                        trailingIcon = {
+                            IconButton(onClick = { onStar(id, !c.starred) }) {
+                                Icon(
+                                    if (c.starred) Icons.Default.Star else Icons.Default.StarBorder,
+                                    if (c.starred) "Unstar" else "Star",
+                                )
+                            }
+                        },
+                    )
                 }
             }
         }
     }
+}
+
+sealed interface WatchLaterIndexing {
+    data object Off : WatchLaterIndexing
+    data class Loading(val videos: Int) : WatchLaterIndexing
+    data object Ready : WatchLaterIndexing
+    data class Failed(val message: String) : WatchLaterIndexing
 }
 
 sealed interface WatchedCleanup {
@@ -100,6 +164,11 @@ sealed interface WatchedCleanup {
 class PlaylistViewModel(private val graph: AppGraph, private val playlistId: String) : ViewModel() {
     val page = MutableStateFlow<Load<PlaylistPage>>(Load.Loading)
     val cleanup = MutableStateFlow<WatchedCleanup>(WatchedCleanup.Idle)
+    val indexing = MutableStateFlow<WatchLaterIndexing>(WatchLaterIndexing.Off)
+    val settings get() = graph.settings
+
+    private val isWatchLater = playlistId.removePrefix("VL") == "WL"
+    private var indexJob: Job? = null
 
     val videos = Paged<Video>(viewModelScope, { System.identityHashCode(it) }) { continuation ->
         val result = graph.youTube.playlist(playlistId, continuation)
@@ -107,8 +176,88 @@ class PlaylistViewModel(private val graph: AppGraph, private val playlistId: Str
         result.videos
     }
 
+    /** Progress recorded on this device for the listed videos, in percent. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val localProgress: StateFlow<Map<String, Int>> =
+        videos.state.map { state -> state.items.map { it.id }.distinct() }
+            .distinctUntilChanged()
+            .flatMapLatest { ids ->
+                // SQLite caps the size of an IN list.
+                val chunks = ids.chunked(500).map { graph.history.observeProgress(it) }
+                if (chunks.isEmpty()) flowOf(emptyMap()) else combine(chunks) { parts -> parts.fold(emptyMap<String, Int>()) { a, b -> a + b } }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     init {
-        load()
+        if (isWatchLater) {
+            viewModelScope.launch {
+                graph.accounts.active.map { it?.id }.distinctUntilChanged().collect { load() }
+            }
+        } else {
+            load()
+        }
+    }
+
+    fun star(channelId: String, starred: Boolean) {
+        viewModelScope.launch {
+            graph.settings.update {
+                it.copy(starredWatchLaterCreators = if (starred) it.starredWatchLaterCreators + channelId else it.starredWatchLaterCreators - channelId)
+            }
+        }
+    }
+
+    /**
+     * Watch later is shown from the saved index and topped up from the first page. A missing or
+     * day-old index, or [full], walks every page instead.
+     */
+    private fun loadWatchLater(accountId: Long, full: Boolean) {
+        indexJob?.cancel()
+        indexJob = viewModelScope.launch {
+            fun stillActive() = graph.accounts.active.value?.id == accountId
+            val cached = if (full) null else graph.watchLaterIndex.read(accountId)
+            if (cached != null) {
+                videos.seed(Page(cached.videos))
+            } else if (!full) {
+                page.value = Load.Loading
+            }
+            try {
+                val first = graph.youTube.playlist(playlistId)
+                if (!stillActive()) return@launch
+                page.value = Load.Ready(first)
+                val now = System.currentTimeMillis()
+                val fresh = cached != null && now - cached.savedAt in 0 until INDEX_MAX_AGE_MS
+                val all: List<Video>
+                if (fresh) {
+                    all = mergeWatchLaterHead(first.videos.items, cached!!.videos, first.videos.continuation == null)
+                } else {
+                    val collected = first.videos.items.toMutableList()
+                    val seen = mutableSetOf<String>()
+                    var token = first.videos.continuation
+                    if (cached == null) videos.seed(Page(collected.toList()))
+                    while (token != null) {
+                        indexing.value = WatchLaterIndexing.Loading(collected.size)
+                        check(seen.add(token)) { "Watch later repeated a page" }
+                        val next = graph.youTube.playlist(playlistId, token).videos
+                        collected += next.items
+                        token = next.continuation
+                        if (cached == null) videos.seed(Page(collected.toList()))
+                    }
+                    all = collected
+                }
+                if (!stillActive()) return@launch
+                videos.seed(Page(all))
+                graph.watchLaterIndex.write(accountId, WatchLaterSnapshot(if (fresh) cached!!.savedAt else now, all))
+                indexing.value = WatchLaterIndexing.Ready
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (page.value is Load.Ready) {
+                    indexing.value = WatchLaterIndexing.Failed(e.describe())
+                } else {
+                    page.value = Load.Error(e.describe())
+                }
+            }
+        }
     }
 
     fun scanWatched() {
@@ -151,10 +300,20 @@ class PlaylistViewModel(private val graph: AppGraph, private val playlistId: Str
         viewModelScope.launch {
             var completed = 0
             try {
-                for (video in entries) {
-                    val entryId = requireNotNull(video.setVideoId)
-                    graph.youTube.removeFromPlaylist(playlistId, video.id, entryId)
-                    completed++
+                for (chunk in entries.chunked(REMOVE_BATCH)) {
+                    try {
+                        graph.youTube.removeFromPlaylist(playlistId, chunk.map { requireNotNull(it.setVideoId) })
+                        completed += chunk.size
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // A refused batch says nothing about which entry was at fault, so go one by one.
+                        for (video in chunk) {
+                            graph.youTube.removeFromPlaylist(playlistId, video.id, requireNotNull(video.setVideoId))
+                            completed++
+                            cleanup.value = WatchedCleanup.Removing(completed, entries.size)
+                        }
+                    }
                     cleanup.value = WatchedCleanup.Removing(completed, entries.size)
                 }
                 cleanup.value = WatchedCleanup.Result("YouTube confirmed removal of $completed watched entries.")
@@ -165,7 +324,7 @@ class PlaylistViewModel(private val graph: AppGraph, private val playlistId: Str
                     "YouTube confirmed $completed removals. The next removal was not confirmed; refresh to check its state. ${e.describe()}",
                 )
             }
-            load()
+            load(full = true)
         }
     }
 
@@ -175,7 +334,15 @@ class PlaylistViewModel(private val graph: AppGraph, private val playlistId: Str
         }
     }
 
-    fun load() {
+    fun refresh() = load(full = true)
+
+    fun load(full: Boolean = false) {
+        val accountId = graph.accounts.active.value?.id
+        if (isWatchLater && accountId != null) {
+            loadWatchLater(accountId, full)
+            return
+        }
+        indexing.value = WatchLaterIndexing.Off
         page.value = Load.Loading
         viewModelScope.launch {
             runCatching { graph.youTube.playlist(playlistId) }
@@ -185,6 +352,11 @@ class PlaylistViewModel(private val graph: AppGraph, private val playlistId: Str
                 }
                 .onFailure { page.value = Load.Error(it.describe()) }
         }
+    }
+
+    private companion object {
+        const val INDEX_MAX_AGE_MS = 24 * 60 * 60 * 1000L
+        const val REMOVE_BATCH = 50
     }
 }
 
@@ -199,8 +371,16 @@ fun PlaylistScreen(playlistId: String) {
     val isWatchLater = playlistId.removePrefix("VL") == "WL"
     var sort by remember(playlistId) { mutableStateOf(WatchLaterSort.PLAYLIST) }
     var duration by remember(playlistId) { mutableStateOf(WatchLaterDuration.ALL) }
-    val visibleVideos = remember(videos.items, isWatchLater, sort, duration) {
-        if (isWatchLater) filterWatchLater(videos.items, sort, duration) else videos.items
+    var progress by remember(playlistId) { mutableStateOf(WatchLaterProgress.ALL) }
+    var creator by remember(playlistId) { mutableStateOf<WatchLaterCreator>(WatchLaterCreator.All) }
+    val indexing by vm.indexing.collectAsStateWithLifecycle()
+    val settings by vm.settings.state.collectAsStateWithLifecycle()
+    val localProgress by vm.localProgress.collectAsStateWithLifecycle()
+    val creators = remember(videos.items, isWatchLater, settings.starredWatchLaterCreators) {
+        if (isWatchLater) watchLaterCreators(videos.items, settings.starredWatchLaterCreators) else emptyList()
+    }
+    val visibleVideos = remember(videos.items, isWatchLater, sort, duration, progress, creator, localProgress) {
+        if (isWatchLater) filterWatchLater(videos.items, sort, duration, progress, creator, localProgress) else videos.items
     }
 
     when (val state = cleanup) {
@@ -242,14 +422,14 @@ fun PlaylistScreen(playlistId: String) {
     ) { padding ->
         when (val p = page) {
             Load.Loading -> LoadingBox(Modifier.fillMaxSize().padding(padding))
-            is Load.Error -> ErrorBox(p.message, Modifier.fillMaxSize().padding(padding), vm::load)
+            is Load.Error -> ErrorBox(p.message, Modifier.fillMaxSize().padding(padding)) { vm.load() }
             is Load.Ready -> {
                 val playlist = p.value.playlist
                 PagedColumn(
                     state = videos,
-                    onRefresh = vm::load,
+                    onRefresh = vm::refresh,
                     onLoadMore = vm.videos::loadMore,
-                    onRetry = vm::load,
+                    onRetry = vm::refresh,
                     modifier = Modifier.fillMaxSize().padding(padding),
                     emptyTitle = "This playlist is empty",
                     header = {
@@ -306,21 +486,28 @@ fun PlaylistScreen(playlistId: String) {
                                     }
                                 }
                                 if (isWatchLater) {
-                                    WatchLaterControls(sort, duration, { sort = it }, { duration = it })
+                                    WatchLaterControls(
+                                        sort, duration, progress, creator, creators,
+                                        { sort = it }, { duration = it }, { progress = it }, { creator = it }, vm::star,
+                                    )
                                     OutlinedButton(
                                         onClick = vm::scanWatched,
                                         enabled = cleanup == WatchedCleanup.Idle,
                                         modifier = Modifier.padding(top = 8.dp),
                                     ) { Text("Remove watched videos") }
                                     Text(
-                                        "${visibleVideos.size} of ${videos.items.size} loaded videos" +
-                                            if (videos.continuation != null) " · scroll to load more" else "",
+                                        "${visibleVideos.size} of ${videos.items.size} loaded videos" + when (val i = indexing) {
+                                            is WatchLaterIndexing.Loading -> " · loading the rest (${i.videos})…"
+                                            is WatchLaterIndexing.Failed -> " · the rest could not be loaded: ${i.message}"
+                                            WatchLaterIndexing.Ready -> " · pull down to reload the whole list"
+                                            WatchLaterIndexing.Off -> if (videos.continuation != null) " · scroll to load more" else ""
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.padding(top = 8.dp),
                                     )
                                     if (visibleVideos.isEmpty() && videos.items.isNotEmpty()) {
-                                        Text("No loaded videos match this duration", modifier = Modifier.padding(top = 8.dp))
+                                        Text("No loaded videos match these filters", modifier = Modifier.padding(top = 8.dp))
                                     }
                                 }
                             }

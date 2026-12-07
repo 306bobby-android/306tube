@@ -70,6 +70,7 @@ data class Settings(
     val sessionTimerSize: SessionTimerSize = SessionTimerSize.MEDIUM,
     val sessionStopAutoplayMinutes: Int = 0,
     val signedInRecommender: Boolean = false,
+    val starredWatchLaterCreators: Set<String> = emptySet(),
     val swipeBrightness: Boolean = true,
     val swipeVolume: Boolean = true,
     val swipeSeek: Boolean = true,
@@ -125,6 +126,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val sessionTimerSize = stringPreferencesKey("session_timer_size")
         val sessionStopAutoplay = intPreferencesKey("session_stop_autoplay")
         val signedInRecommender = booleanPreferencesKey("signed_in_recommender")
+        val starredWatchLaterCreators = stringSetPreferencesKey("starred_watch_later_creators")
         val swipeBrightness = booleanPreferencesKey("swipe_brightness")
         val swipeVolume = booleanPreferencesKey("swipe_volume")
         val swipeSeek = booleanPreferencesKey("swipe_seek")
@@ -180,6 +182,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
                 ?: d.sessionTimerSize,
             sessionStopAutoplayMinutes = p[Keys.sessionStopAutoplay] ?: d.sessionStopAutoplayMinutes,
             signedInRecommender = p[Keys.signedInRecommender] ?: d.signedInRecommender,
+            starredWatchLaterCreators = p[Keys.starredWatchLaterCreators] ?: d.starredWatchLaterCreators,
             swipeBrightness = p[Keys.swipeBrightness] ?: d.swipeBrightness,
             swipeVolume = p[Keys.swipeVolume] ?: d.swipeVolume,
             swipeSeek = p[Keys.swipeSeek] ?: d.swipeSeek,
@@ -243,6 +246,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.sessionTimerSize] = s.sessionTimerSize.name
             p[Keys.sessionStopAutoplay] = s.sessionStopAutoplayMinutes
             p[Keys.signedInRecommender] = s.signedInRecommender
+            p[Keys.starredWatchLaterCreators] = s.starredWatchLaterCreators
             p[Keys.swipeBrightness] = s.swipeBrightness
             p[Keys.swipeVolume] = s.swipeVolume
             p[Keys.swipeSeek] = s.swipeSeek

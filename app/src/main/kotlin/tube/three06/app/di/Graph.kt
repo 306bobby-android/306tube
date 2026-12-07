@@ -25,6 +25,7 @@ import tube.three06.app.data.SessionTimer
 import tube.three06.app.data.SettingsRepository
 import tube.three06.app.data.StreamResolverChoice
 import tube.three06.app.data.Updater
+import tube.three06.app.data.WatchLaterIndex
 import tube.three06.app.data.api.DeArrowApi
 import tube.three06.app.data.api.ReturnYouTubeDislikeApi
 import tube.three06.app.data.api.SponsorBlockApi
@@ -130,6 +131,8 @@ class AppGraph private constructor(val context: Context) {
     val updater = Updater(context, http, settings, scope)
 
     val sessionTimer = SessionTimer(settings, player, scope)
+
+    val watchLaterIndex = WatchLaterIndex(context)
 
     // A TV is the thing you cast to; phones keep the sender side only.
     val castReceiver: CastReceiver? = if (isTv) CastReceiver(this) else null

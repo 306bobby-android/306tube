@@ -804,12 +804,31 @@ class InnerTubeClient(
         )
     }
 
-    private suspend fun editPlaylist(playlistId: String, action: JsonObject, confirmRemoval: Boolean = false) {
+    override suspend fun removeFromPlaylist(playlistId: String, setVideoIds: List<String>) {
+        requireSignedIn("remove from playlist")
+        for (chunk in setVideoIds.distinct().chunked(PLAYLIST_EDIT_BATCH)) {
+            editPlaylist(
+                playlistId,
+                chunk.map {
+                    buildJsonObject {
+                        put("action", "ACTION_REMOVE_VIDEO")
+                        put("setVideoId", it)
+                    }
+                },
+                confirmRemoval = true,
+            )
+        }
+    }
+
+    private suspend fun editPlaylist(playlistId: String, action: JsonObject, confirmRemoval: Boolean = false) =
+        editPlaylist(playlistId, listOf(action), confirmRemoval)
+
+    private suspend fun editPlaylist(playlistId: String, actions: List<JsonObject>, confirmRemoval: Boolean = false) {
         val res = call(
             "browse/edit_playlist",
             buildJsonObject {
                 put("playlistId", playlistId.removePrefix("VL"))
-                putJsonArray("actions") { add(action) }
+                putJsonArray("actions") { actions.forEach { add(it) } }
                 if (confirmRemoval && playlistId.removePrefix("VL") == "WL") put("params", "CAFAAQ%3D%3D")
             },
         )
@@ -887,6 +906,7 @@ class InnerTubeClient(
         private const val BASE = "https://www.youtube.com"
         private const val API = "https://www.youtube.com/youtubei/v1/"
         private val JSON_MEDIA = "application/json".toMediaType()
+        private const val PLAYLIST_EDIT_BATCH = 50
 
         fun defaultHttp(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)

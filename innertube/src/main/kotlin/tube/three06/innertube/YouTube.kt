@@ -94,6 +94,9 @@ interface YouTube {
 
     suspend fun removeFromPlaylist(playlistId: String, videoId: String, setVideoId: String? = null)
 
+    /** Removes many entries in as few requests as YouTube takes, by their playlist entry ids. */
+    suspend fun removeFromPlaylist(playlistId: String, setVideoIds: List<String>)
+
     suspend fun addToWatchLater(videoId: String) = addToPlaylist("WL", videoId)
 
     suspend fun removeFromHistory(videoId: String)

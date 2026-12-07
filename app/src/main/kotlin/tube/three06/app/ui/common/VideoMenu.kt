@@ -142,7 +142,11 @@ fun VideoMenuSheet(video: Video, onAddToTvQueue: (() -> Unit)? = null, onDismiss
         }
         if (signedIn) {
             MenuRow(Icons.Default.WatchLater, "Save to Watch later") {
-                run("Saved to Watch later") { graph.youTube.addToWatchLater(video.id) }
+                run("Saved to Watch later") {
+                    graph.youTube.addToWatchLater(video.id)
+                    // Where the new entry lands depends on the list's order, so the index is rebuilt.
+                    graph.accounts.active.value?.id?.let { graph.watchLaterIndex.clear(it) }
+                }
             }
         } else {
             MenuRow(Icons.Default.WatchLater, "Save to Watch later (on this device)") {
