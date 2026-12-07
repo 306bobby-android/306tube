@@ -32,6 +32,7 @@ class PlayerLauncher(
             graph.playbackObserver.currentSource = source
             graph.playbackObserver.explicitStart = startMs != null
             val resume = graph.playbackObserver.resumePosition(video, graph.history.resumePosition(video.id))
+                ?.let { (it - settings.resumeRewindSeconds * 1000L).coerceAtLeast(0L) }
             val start = startMs ?: if (resume != null && settings.resume == ResumeMode.ALWAYS) resume else 0L
             graph.overlay.resumeOffer.value = resume?.takeIf { startMs == null && settings.resume == ResumeMode.ASK }
             applyQualityForNetwork()

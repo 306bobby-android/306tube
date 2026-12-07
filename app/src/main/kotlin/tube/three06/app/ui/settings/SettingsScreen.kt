@@ -212,6 +212,14 @@ fun SettingsScreen() {
                     },
                 ) { update { s -> s.copy(resume = it) } }
                 ChoiceRow(
+                    "Rewind on resume",
+                    settings.resumeRewindSeconds,
+                    listOf(0, 5, 10, 30, 60),
+                    { if (it == 0) "Off" else "$it seconds before where you left off" },
+                ) { update { s -> s.copy(resumeRewindSeconds = it) } }
+                SwitchRow("Rewind after a pause", "Step back 2 to 10 seconds, more the longer it was paused", settings.pauseRewind) { update { s -> s.copy(pauseRewind = it) } }
+                SwitchRow("Audio only in the background", "Stop loading video while the app is hidden", settings.backgroundAudioOnly) { update { s -> s.copy(backgroundAudioOnly = it) } }
+                ChoiceRow(
                     "Stream source",
                     settings.resolver,
                     StreamResolverChoice.entries,
@@ -249,6 +257,7 @@ fun SettingsScreen() {
                     settings.recommenderEnabled,
                 ) { update { s -> s.copy(recommenderEnabled = it) } }
                 SwitchRow("SponsorBlock", "Skip sponsored and other crowd-marked segments", settings.sponsorBlock) { update { s -> s.copy(sponsorBlock = it) } }
+                SwitchRow("Show length without skipped segments", "Next to the duration in the player", settings.adjustedDuration, enabled = settings.sponsorBlock) { update { s -> s.copy(adjustedDuration = it) } }
                 ListItem(
                     headlineContent = { Text("SponsorBlock categories") },
                     supportingContent = { Text("${settings.sponsorBlockCategories.size} of ${SponsorBlockCategories.ALL.size} enabled") },

@@ -18,6 +18,9 @@ class MainActivity : ComponentActivity() {
     private val graph: AppGraph get() = (application as App).graph
     private val pendingIntent = MutableStateFlow<Intent?>(null)
 
+    // Audio-only as it was before the app was hidden, while the background setting holds it on.
+    private var audioOnlyBefore: Boolean? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -30,6 +33,8 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         Playback.ensureService(this)
+        audioOnlyBefore?.let { graph.player.setAudioOnly(it) }
+        audioOnlyBefore = null
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -72,7 +77,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (!isInPictureInPictureMode && !graph.settings.current.backgroundPlay) graph.player.pause()
+        if (isInPictureInPictureMode) return
+        val settings = graph.settings.current
+        val state = graph.player.state.value
+        if (!settings.backgroundPlay) {
+            graph.player.pause()
+        } else if (settings.backgroundAudioOnly && !graph.isTv && state.current != null && audioOnlyBefore == null) {
+            audioOnlyBefore = state.audioOnly
+            graph.player.setAudioOnly(true)
+        }
     }
 
     companion object {

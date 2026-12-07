@@ -60,6 +60,10 @@ data class Settings(
     val pictureInPicture: Boolean = true,
     val backgroundPlay: Boolean = true,
     val resume: ResumeMode = ResumeMode.ALWAYS,
+    val resumeRewindSeconds: Int = 0,
+    val pauseRewind: Boolean = false,
+    val backgroundAudioOnly: Boolean = false,
+    val adjustedDuration: Boolean = false,
     val swipeBrightness: Boolean = true,
     val swipeVolume: Boolean = true,
     val swipeSeek: Boolean = true,
@@ -107,6 +111,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val pip = booleanPreferencesKey("pip")
         val backgroundPlay = booleanPreferencesKey("background_play")
         val resume = stringPreferencesKey("resume")
+        val resumeRewind = intPreferencesKey("resume_rewind")
+        val pauseRewind = booleanPreferencesKey("pause_rewind")
+        val backgroundAudioOnly = booleanPreferencesKey("background_audio_only")
+        val adjustedDuration = booleanPreferencesKey("adjusted_duration")
         val swipeBrightness = booleanPreferencesKey("swipe_brightness")
         val swipeVolume = booleanPreferencesKey("swipe_volume")
         val swipeSeek = booleanPreferencesKey("swipe_seek")
@@ -153,6 +161,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             pictureInPicture = p[Keys.pip] ?: d.pictureInPicture,
             backgroundPlay = p[Keys.backgroundPlay] ?: d.backgroundPlay,
             resume = p[Keys.resume]?.let { runCatching { ResumeMode.valueOf(it) }.getOrNull() } ?: d.resume,
+            resumeRewindSeconds = p[Keys.resumeRewind] ?: d.resumeRewindSeconds,
+            pauseRewind = p[Keys.pauseRewind] ?: d.pauseRewind,
+            backgroundAudioOnly = p[Keys.backgroundAudioOnly] ?: d.backgroundAudioOnly,
+            adjustedDuration = p[Keys.adjustedDuration] ?: d.adjustedDuration,
             swipeBrightness = p[Keys.swipeBrightness] ?: d.swipeBrightness,
             swipeVolume = p[Keys.swipeVolume] ?: d.swipeVolume,
             swipeSeek = p[Keys.swipeSeek] ?: d.swipeSeek,
@@ -208,6 +220,10 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.lastUpdateCheck] = s.lastUpdateCheck
             if (s.skippedUpdate != null) p[Keys.skippedUpdate] = s.skippedUpdate else p.remove(Keys.skippedUpdate)
             p[Keys.resume] = s.resume.name
+            p[Keys.resumeRewind] = s.resumeRewindSeconds
+            p[Keys.pauseRewind] = s.pauseRewind
+            p[Keys.backgroundAudioOnly] = s.backgroundAudioOnly
+            p[Keys.adjustedDuration] = s.adjustedDuration
             p[Keys.swipeBrightness] = s.swipeBrightness
             p[Keys.swipeVolume] = s.swipeVolume
             p[Keys.swipeSeek] = s.swipeSeek

@@ -486,8 +486,14 @@ fun PlayerControls(
                 Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 8.dp)) {
                     Row(rowFocus, verticalAlignment = Alignment.CenterVertically) {
                         val shown = scrubMs ?: state.positionMs
+                        val adjusted = if (settings.adjustedDuration && settings.sponsorBlock) {
+                            adjustedDurationMs(state.durationMs, state.segments)
+                                .takeIf { it < state.durationMs }?.let { " (${formatMillis(it)})" } ?: ""
+                        } else {
+                            ""
+                        }
                         Text(
-                            if (state.isLive) "LIVE" else "${formatMillis(shown)} / ${formatMillis(state.durationMs)}",
+                            if (state.isLive) "LIVE" else "${formatMillis(shown)} / ${formatMillis(state.durationMs)}$adjusted",
                             Modifier.padding(start = 8.dp),
                             color = Color.White,
                             style = MaterialTheme.typography.labelMedium,

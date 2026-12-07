@@ -15,6 +15,7 @@ import tube.three06.innertube.Session
 import tube.three06.innertube.YouTube
 import tube.three06.innertube.model.PlaybackTracking
 import tube.three06.innertube.model.Video
+import android.os.SystemClock
 import tube.three06.player.PlayerController
 import tube.three06.player.PlayerState
 import tube.three06.recommend.Recommender
@@ -58,6 +59,7 @@ class PlaybackObserver(
     private var trackingJob: Job? = null
     private var startedAt = 0L
     private var lastState = PlayerState()
+    private var pausedAt = 0L
 
     /**
      * Where to resume [video] given the local position and the one on its feed card. YouTube's
@@ -108,6 +110,15 @@ class PlaybackObserver(
             return
         }
         if (state.current == null) return
+        if (prev.isPlaying && !state.isPlaying && state.status == PlayerState.Status.READY) {
+            pausedAt = SystemClock.elapsedRealtime()
+        } else if (!prev.isPlaying && state.isPlaying && pausedAt != 0L) {
+            val rewind = pauseRewindMs(SystemClock.elapsedRealtime() - pausedAt)
+            pausedAt = 0L
+            if (rewind > 0 && settings.current.pauseRewind && !state.isLive) {
+                controller.seekTo((state.positionMs - rewind).coerceAtLeast(0L))
+            }
+        }
         if (prev.isPlaying && !state.isPlaying) {
             record(state)
             if (state.status != PlayerState.Status.ENDED) tracked?.let { scope.launch { report(it, state) } }
@@ -206,7 +217,9 @@ class PlaybackObserver(
         if (state.current?.id != videoId) return
         // only correct the launch position, never yank a video that is already being watched
         if (System.currentTimeMillis() - startedAt > 15_000) return
-        if (abs(start - state.positionMs) > RESUME_SLACK_MS) controller.seekTo(start)
+        if (abs(start - state.positionMs) > RESUME_SLACK_MS) {
+            controller.seekTo((start - settings.current.resumeRewindSeconds * 1000L).coerceAtLeast(0L))
+        }
     }
 
     private suspend fun report(t: Tracked, state: PlayerState, final: Boolean = false) {
@@ -245,4 +258,12 @@ class PlaybackObserver(
         // local and server positions for the same session drift by up to a report interval
         private const val RESUME_SLACK_MS = 60_000L
     }
+}
+
+/** A short pause needs no reminder; after a long one a few seconds of context help. */
+internal fun pauseRewindMs(pausedForMs: Long): Long = when {
+    pausedForMs >= 5 * 60_000L -> 10_000L
+    pausedForMs >= 60_000L -> 5_000L
+    pausedForMs >= 10_000L -> 2_000L
+    else -> 0L
 }
