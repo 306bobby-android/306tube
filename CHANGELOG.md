@@ -2,6 +2,25 @@
 
 Newest first. The release workflow copies the section matching the tag into the GitHub release, so heading has to be exact tag: `## 1.0.0`.
 
+## Unreleased
+
+- Comments: tappable timestamps, mentions and links
+- Comments: replies sit under the reply they answer
+- Scrolling comments or the description pauses the up next countdown
+- Queue keeps the last 5 played videos; Previous returns to the last one where you left it
+- Previous always goes back instead of restarting (setting); toast when there is nothing before
+- Picking a video with others queued asks: play now or add to the end
+- Setting to hide rows on Home
+- Tabs return to their own page from a channel or search results
+- Fixed a stray circle over the search filters
+- Next works with autoplay off (Super-Matter)
+- Optional rewind on resume and after a pause (Super-Matter)
+- Optional audio only in the background (Super-Matter)
+- Optional duration without SponsorBlock segments (Super-Matter)
+- Optional on-device recommendations when signed in (Super-Matter)
+- Optional session timer (Super-Matter), with a limit that stops autoplay
+- Watch later: full list index, creator and progress filters, starred creators, batch removal (Super-Matter)
+
 ## 1.1.0
 
 - Android TV Support
