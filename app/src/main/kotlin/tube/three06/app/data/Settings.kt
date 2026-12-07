@@ -56,6 +56,7 @@ data class Settings(
     val qualityMobile: Int = 480,
     val autoplay: Boolean = true,
     val autoplayCountdownSeconds: Int = 8,
+    val alwaysPrevious: Boolean = true,
     val pictureInPicture: Boolean = true,
     val backgroundPlay: Boolean = true,
     val resume: ResumeMode = ResumeMode.ALWAYS,
@@ -101,6 +102,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
         val qualityMobile = intPreferencesKey("quality_mobile")
         val autoplay = booleanPreferencesKey("autoplay")
         val autoplayCountdown = intPreferencesKey("autoplay_countdown")
+        val alwaysPrevious = booleanPreferencesKey("always_previous")
         val pip = booleanPreferencesKey("pip")
         val backgroundPlay = booleanPreferencesKey("background_play")
         val resume = stringPreferencesKey("resume")
@@ -145,6 +147,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             qualityMobile = p[Keys.qualityMobile] ?: d.qualityMobile,
             autoplay = p[Keys.autoplay] ?: d.autoplay,
             autoplayCountdownSeconds = p[Keys.autoplayCountdown] ?: d.autoplayCountdownSeconds,
+            alwaysPrevious = p[Keys.alwaysPrevious] ?: d.alwaysPrevious,
             pictureInPicture = p[Keys.pip] ?: d.pictureInPicture,
             backgroundPlay = p[Keys.backgroundPlay] ?: d.backgroundPlay,
             resume = p[Keys.resume]?.let { runCatching { ResumeMode.valueOf(it) }.getOrNull() } ?: d.resume,
@@ -194,6 +197,7 @@ class SettingsRepository(context: Context, scope: CoroutineScope) {
             p[Keys.qualityMobile] = s.qualityMobile
             p[Keys.autoplay] = s.autoplay
             p[Keys.autoplayCountdown] = s.autoplayCountdownSeconds
+            p[Keys.alwaysPrevious] = s.alwaysPrevious
             p[Keys.pip] = s.pictureInPicture
             p[Keys.backgroundPlay] = s.backgroundPlay
             p[Keys.castInBackground] = s.castInBackground

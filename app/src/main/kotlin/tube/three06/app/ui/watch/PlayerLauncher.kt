@@ -20,7 +20,13 @@ class PlayerLauncher(
     override fun play(video: Video, queue: List<Video>, source: WatchEvent.Source) = play(video, queue, source, null)
 
     /** [startMs] overrides the resume position, for links and casts that name a start time. */
-    fun play(video: Video, queue: List<Video>, source: WatchEvent.Source, startMs: Long?) {
+    fun play(
+        video: Video,
+        queue: List<Video>,
+        source: WatchEvent.Source,
+        startMs: Long?,
+        keepUpcoming: Boolean = false,
+    ) {
         scope.launch {
             val settings = graph.settings.current
             graph.playbackObserver.currentSource = source
@@ -33,10 +39,11 @@ class PlayerLauncher(
             if (queue.size > 1 && index >= 0) {
                 graph.player.playQueue(queue, index, start)
             } else {
-                graph.player.play(video, listOf(video), start)
+                graph.player.play(video, listOf(video), start, keepUpcoming)
             }
             graph.player.setAutoplay(settings.autoplay)
             graph.player.setAutoplayCountdown(settings.autoplayCountdownSeconds * 1000L)
+            graph.player.setAlwaysPrevious(settings.alwaysPrevious)
             graph.overlay.expand()
             if (graph.isTv) graph.overlay.enterFullscreen(PlayerOverlayState.FullscreenSource.BUTTON)
         }

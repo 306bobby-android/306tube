@@ -188,6 +188,14 @@ fun SettingsScreen() {
                     update { s -> s.copy(autoplayCountdownSeconds = it) }
                     graph.player.setAutoplayCountdown(it * 1000L)
                 }
+                SwitchRow(
+                    "Previous always goes back",
+                    "Go to the previous video instead of restarting the current one",
+                    settings.alwaysPrevious,
+                ) {
+                    update { s -> s.copy(alwaysPrevious = it) }
+                    graph.player.setAlwaysPrevious(it)
+                }
                 SwitchRow("Picture-in-picture", "Shrink the video when you leave the app", settings.pictureInPicture) { update { s -> s.copy(pictureInPicture = it) } }
                 SwitchRow("Background play", "Keep playing audio when the app is hidden", settings.backgroundPlay) { update { s -> s.copy(backgroundPlay = it) } }
                 ChoiceRow(

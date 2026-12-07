@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -107,6 +108,13 @@ class ExoPlayerController(
     private var recoveringFromError = false
     private var preResolvedId: String? = null
 
+    // Where each video was left when the user moved off it, so going back picks up there.
+    private val leftAt = HashMap<String, Long>()
+
+    // The video last started by a tap or by autoplay. Backing out of it drops it from the queue.
+    private var transientId: String? = null
+    private var alwaysPrevious = true
+
     private var preferredCaption: String? = null
     private var preferredAudio: String? = null
 
@@ -188,16 +196,36 @@ class ExoPlayerController(
 
     private fun hasPreviousInQueue(): Boolean = _queue.value.currentIndex > 0
 
-    override fun play(video: Video, queue: List<Video>, startPositionMs: Long) = onMain {
-        val items = if (queue.any { it.id == video.id }) queue else listOf(video) + queue
-        _queue.value = PlayQueue(items, items.indexOfFirst { it.id == video.id })
+    override fun play(video: Video, queue: List<Video>, startPositionMs: Long, keepUpcoming: Boolean) = onMain {
+        rememberPosition()
+        val current = currentVideo()
+        if (queue.all { it.id == video.id } && current != null && current.id != video.id) {
+            val q = _queue.value
+            val played = q.items.take(q.currentIndex + 1).filter { it.id != video.id }.takeLast(BACKLOG_SIZE)
+            val upcoming = if (keepUpcoming) q.items.drop(q.currentIndex + 1).filter { it.id != video.id } else emptyList()
+            _queue.value = PlayQueue(played + video + upcoming, played.size)
+            transientId = video.id
+        } else {
+            val items = if (queue.any { it.id == video.id }) queue else listOf(video) + queue
+            _queue.value = PlayQueue(items, items.indexOfFirst { it.id == video.id })
+        }
         load(startPositionMs)
     }
 
     override fun playQueue(queue: List<Video>, startIndex: Int, startPositionMs: Long) = onMain {
         if (queue.isEmpty()) return@onMain
+        rememberPosition()
         _queue.value = PlayQueue(queue, startIndex.coerceIn(0, queue.lastIndex))
         load(startPositionMs)
+    }
+
+    // Reads the published state, not exo: while the next video resolves exo still holds the last one.
+    private fun rememberPosition() {
+        val s = _state.value
+        val id = s.current?.id ?: return
+        val finished = s.status == PlayerState.Status.ENDED ||
+            (s.durationMs > 0 && s.durationMs - s.positionMs < LEFT_AT_END_MARGIN_MS)
+        if (finished || s.isLive) leftAt.remove(id) else leftAt[id] = s.positionMs
     }
 
     override fun enqueue(video: Video, playNext: Boolean) = onMain {
@@ -282,6 +310,8 @@ class ExoPlayerController(
     override fun next() = onMain {
         val index = nextIndex()
         if (index != null) {
+            rememberPosition()
+            transientId = null
             _queue.update { it.copy(currentIndex = index) }
             load(0L)
         } else if (_state.value.autoplay) {
@@ -290,9 +320,21 @@ class ExoPlayerController(
     }
 
     override fun previous() = onMain {
-        if (exo.currentPosition <= PREVIOUS_RESTART_THRESHOLD_MS && hasPreviousInQueue()) {
-            _queue.update { it.copy(currentIndex = it.currentIndex - 1) }
-            load(0L)
+        val q = _queue.value
+        if (hasPreviousInQueue() && (alwaysPrevious || exo.currentPosition <= PREVIOUS_RESTART_THRESHOLD_MS)) {
+            rememberPosition()
+            val items = if (q.items[q.currentIndex].id == transientId) {
+                q.items.filterIndexed { i, _ -> i != q.currentIndex }
+            } else {
+                q.items
+            }
+            transientId = null
+            _queue.value = PlayQueue(items, q.currentIndex - 1)
+            load(currentVideo()?.let { leftAt[it.id] } ?: 0L)
+        } else if (alwaysPrevious) {
+            if (currentVideo() != null) {
+                Toast.makeText(appContext, "No previous video in queue", Toast.LENGTH_SHORT).show()
+            }
         } else {
             seekTo(0L)
         }
@@ -306,6 +348,8 @@ class ExoPlayerController(
         exo.clearMediaItems()
         currentResolved = null
         preResolvedId = null
+        leftAt.clear()
+        transientId = null
         _queue.value = PlayQueue()
         _state.update {
             PlayerState(
@@ -472,6 +516,7 @@ class ExoPlayerController(
         }
         val index = nextIndex()
         if (index != null) {
+            transientId = null
             _queue.update { it.copy(currentIndex = index) }
             load(0L)
         } else if (_state.value.autoplay) {
@@ -536,7 +581,10 @@ class ExoPlayerController(
     private fun startAfter(current: Video, next: Video) {
         val q = _queue.value
         if (q.items.getOrNull(q.currentIndex)?.id != current.id) return
-        _queue.value = PlayQueue(q.items + next, q.items.size)
+        rememberPosition()
+        val played = q.items.filter { it.id != next.id }.takeLast(BACKLOG_SIZE)
+        _queue.value = PlayQueue(played + next, played.size)
+        transientId = next.id
         load(0L)
     }
 
@@ -547,6 +595,8 @@ class ExoPlayerController(
         autoplayJob?.cancel()
         startAfter(current, next)
     }
+
+    override fun setAlwaysPrevious(enabled: Boolean) = onMain { alwaysPrevious = enabled }
 
     override fun setAutoplayCountdown(millis: Long) = onMain {
         _state.update { it.copy(autoplayCountdownMs = millis.coerceAtLeast(0L)) }
@@ -807,6 +857,8 @@ class ExoPlayerController(
         const val TICK_MS = 500L
         const val SEEK_INCREMENT_MS = 10_000L
         const val PREVIOUS_RESTART_THRESHOLD_MS = 5_000L
+        const val BACKLOG_SIZE = 5
+        const val LEFT_AT_END_MARGIN_MS = 10_000L
         const val PRE_RESOLVE_WINDOW_MS = 20_000L
         const val UNAVAILABLE_SKIP_DELAY_MS = 1_500L
         const val SKIP_TOLERANCE_MS = 250L

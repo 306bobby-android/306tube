@@ -6,15 +6,22 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.view.OrientationEventListener
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -36,6 +43,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
@@ -62,15 +70,16 @@ import tube.three06.app.ui.cast.CastViewModel
 import tube.three06.app.ui.channel.ChannelScreen
 import tube.three06.app.ui.common.LocalGraph
 import tube.three06.app.ui.common.LocalIsTv
-import tube.three06.app.ui.common.LocalWide
-import tube.three06.app.ui.common.TvIndication
-import tube.three06.app.ui.common.UpdateDialog
 import tube.three06.app.ui.common.LocalMessages
 import tube.three06.app.ui.common.LocalNavigator
 import tube.three06.app.ui.common.LocalPlay
 import tube.three06.app.ui.common.LocalVideoMenu
+import tube.three06.app.ui.common.LocalWide
 import tube.three06.app.ui.common.Navigator
 import tube.three06.app.ui.common.PlayAction
+import tube.three06.app.ui.common.TubeSheet
+import tube.three06.app.ui.common.TvIndication
+import tube.three06.app.ui.common.UpdateDialog
 import tube.three06.app.ui.common.VideoMenuSheet
 import tube.three06.app.ui.common.describe
 import tube.three06.app.ui.home.HomeScreen
@@ -94,6 +103,7 @@ import tube.three06.app.ui.watch.WatchViewModel
 import tube.three06.innertube.model.ChannelRef
 import tube.three06.innertube.model.Endpoint
 import tube.three06.innertube.model.Video
+import tube.three06.player.PlayQueue
 import tube.three06.recommend.WatchEvent
 
 @Composable
@@ -141,12 +151,15 @@ private fun Shell(
     var accountsSheet by remember { mutableStateOf(false) }
     var castSheet by remember { mutableStateOf(false) }
     var castChoice by remember { mutableStateOf<CastChoice?>(null) }
+    var queueChoice by remember { mutableStateOf<CastChoice?>(null) }
     // While a TV is connected, picking a video asks where it should go.
     val play = remember(launcher, castVm) {
         object : PlayAction {
             override fun play(video: Video, queue: List<Video>, source: WatchEvent.Source) {
                 if (castVm.connected.value) {
                     castChoice = CastChoice(video, queue, source)
+                } else if (queue.size <= 1 && hasUpcoming(graph.player.queue.value, video)) {
+                    queueChoice = CastChoice(video, queue, source)
                 } else {
                     launcher.play(video, queue, source)
                 }
@@ -312,6 +325,17 @@ private fun Shell(
                 onDismiss = { castChoice = null },
             )
         }
+        queueChoice?.let { choice ->
+            QueueChoiceSheet(
+                choice.video,
+                onPlay = { launcher.play(choice.video, choice.queue, choice.source, null, keepUpcoming = true) },
+                onQueue = {
+                    graph.player.enqueue(choice.video)
+                    message("Added to queue")
+                },
+                onDismiss = { queueChoice = null },
+            )
+        }
         if (accountsSheet) AccountsSheet { accountsSheet = false }
         if (castSheet) CastSheet(castVm) { castSheet = false }
         UpdateDialog(graph.updater)
@@ -321,6 +345,34 @@ private fun Shell(
 private val Int.dp: Dp get() = Dp(toFloat())
 
 private class CastChoice(val video: Video, val queue: List<Video>, val source: WatchEvent.Source)
+
+private fun hasUpcoming(queue: PlayQueue, video: Video): Boolean =
+    queue.currentIndex in 0 until queue.items.lastIndex && queue.items[queue.currentIndex].id != video.id
+
+/** Asked when a video is picked while others are still waiting in the queue. */
+@Composable
+private fun QueueChoiceSheet(video: Video, onPlay: () -> Unit, onQueue: () -> Unit, onDismiss: () -> Unit) {
+    TubeSheet(onDismiss) {
+        Text(
+            video.title,
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 2,
+            style = MaterialTheme.typography.titleSmall,
+        )
+        ListItem(
+            headlineContent = { Text("Play now") },
+            leadingContent = { Icon(Icons.Default.PlayArrow, null) },
+            modifier = Modifier.clickable { onDismiss(); onPlay() },
+        )
+        ListItem(
+            headlineContent = { Text("Add to end of queue") },
+            leadingContent = { Icon(Icons.AutoMirrored.Filled.QueueMusic, null) },
+            modifier = Modifier.clickable { onDismiss(); onQueue() },
+        )
+        Spacer(Modifier.height(24.dp))
+    }
+}
 
 @Composable
 private fun AppNavHost(navController: NavHostController, startDestination: String, modifier: Modifier) {

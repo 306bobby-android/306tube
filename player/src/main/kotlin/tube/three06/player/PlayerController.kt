@@ -70,7 +70,13 @@ interface PlayerController {
     val state: StateFlow<PlayerState>
     val queue: StateFlow<PlayQueue>
 
-    fun play(video: Video, queue: List<Video> = listOf(video), startPositionMs: Long = 0L)
+    /** [keepUpcoming] leaves the rest of the queue lined up after a lone [video]. */
+    fun play(
+        video: Video,
+        queue: List<Video> = listOf(video),
+        startPositionMs: Long = 0L,
+        keepUpcoming: Boolean = false,
+    )
     fun playQueue(queue: List<Video>, startIndex: Int, startPositionMs: Long = 0L)
     fun enqueue(video: Video, playNext: Boolean = false)
     fun removeFromQueue(index: Int)
@@ -92,6 +98,7 @@ interface PlayerController {
     fun setLoop(mode: LoopMode)
     fun setAutoplay(enabled: Boolean)
     fun setAutoplayCountdown(millis: Long)
+    fun setAlwaysPrevious(enabled: Boolean)
     fun setAudioOnly(enabled: Boolean)
     fun setSkipSegments(videoId: String, segments: List<SkipSegment>)
 
