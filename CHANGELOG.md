@@ -21,6 +21,7 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Optional on-device recommendations when signed in (Super-Matter)
 - Optional session timer (Super-Matter), with a limit that stops autoplay
 - Watch later: full list index, creator and progress filters, starred creators, batch removal (Super-Matter)
+- Updater shows download speed, time left and install progress
 
 ## 1.1.0
 
