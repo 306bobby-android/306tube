@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -98,7 +99,8 @@ fun <T> PagedColumn(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
-    Box(modifier.fillMaxSize().nestedScroll(refreshState.nestedScrollConnection)) {
+    // The idle refresh indicator is parked just above the top edge; unclipped it shows over whatever is there.
+    Box(modifier.fillMaxSize().clipToBounds().nestedScroll(refreshState.nestedScrollConnection)) {
         when {
             state.loading && state.items.isEmpty() -> LoadingBox()
             // the signed-out recommender swallows network errors and just comes back empty
