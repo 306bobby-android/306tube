@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Share a video at the current time
+- Fixed members-only videos and streams failing with 403
+- Members only tag on video thumbnails
 
 ## 1.2.0
 
