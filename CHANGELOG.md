@@ -25,6 +25,7 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Downloads show time left for each video and the whole queue, with a 13/22 count in the notification
 - Downloads cut off by the app closing resume when it opens
 - Mini-player shows the video instead of its thumbnail
+- Removed the queue list under the comments; the Queue button opens it
 
 ## 1.1.0
 
