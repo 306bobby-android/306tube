@@ -57,13 +57,23 @@ class StreamMediaSourceBuilder(
 
     class Built(val source: MediaSource, val adaptive: Boolean)
 
-    fun build(streams: ResolvedStreams, mediaItem: MediaItem, quality: QualitySelection): Built {
+    /**
+     * Only [captionLanguage]'s tracks are attached: every attached caption file is downloaded before
+     * playback starts, and a video can list dozens of them.
+     */
+    fun build(
+        streams: ResolvedStreams,
+        mediaItem: MediaItem,
+        quality: QualitySelection,
+        captionLanguage: String? = null,
+    ): Built {
         userAgent = streams.userAgent
         if (streams.isLive) return Built(buildLive(streams, mediaItem), adaptive = true)
 
         val (primary, adaptive) = buildVod(streams, mediaItem, quality)
         val captions = streams.captions.filter {
-            it.baseUrl.startsWith("https://") || it.baseUrl.startsWith("http://")
+            it.languageCode == captionLanguage &&
+                (it.baseUrl.startsWith("https://") || it.baseUrl.startsWith("http://"))
         }
         if (captions.isEmpty()) return Built(primary, adaptive)
 
@@ -139,6 +149,13 @@ class StreamMediaSourceBuilder(
             ) to false
         }
 
+        // With no separate video streams the only muxed one is 360p; the HLS manifest goes higher.
+        if (streams.videoStreams.isEmpty()) {
+            streams.hlsManifestUrl?.let { hls ->
+                return HlsMediaSource.Factory(plainDataSourceFactory)
+                    .createMediaSource(mediaItem.buildUpon().setUri(hls).build()) to true
+            }
+        }
         QualityMapping.pickByHeight(streams.muxedStreams, { it.height }, quality)?.let {
             return progressive(mediaItem, it.url) to false
         }

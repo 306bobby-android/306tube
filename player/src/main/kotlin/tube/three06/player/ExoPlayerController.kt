@@ -19,6 +19,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
@@ -117,6 +118,7 @@ class ExoPlayerController(
     private var autoAdvance = true
 
     private var preferredCaption: String? = null
+    private var loadedCaption: String? = null
     private var preferredAudio: String? = null
 
     private var skipVideoId: String? = null
@@ -438,7 +440,13 @@ class ExoPlayerController(
                 if (generation != loadGeneration) return@launch
                 currentResolved = resolved
 
-                val built = sourceBuilder.build(resolved, mediaItemFor(video, resolved), _state.value.quality)
+                val built = sourceBuilder.build(
+                    resolved,
+                    mediaItemFor(video, resolved),
+                    _state.value.quality,
+                    preferredCaption,
+                )
+                loadedCaption = preferredCaption
                 currentSourceAdaptive = built.adaptive
                 applyTrackSelection()
                 if (resolved.isLive) {
@@ -774,6 +782,10 @@ class ExoPlayerController(
         preferredCaption = languageCode
         _state.update { it.copy(selectedCaption = languageCode) }
         applyTrackSelection()
+        // The source only carries the language it was built with.
+        if (languageCode != null && languageCode != loadedCaption && currentResolved != null && !_state.value.isLive) {
+            load(exo.currentPosition, exo.playWhenReady)
+        }
     }
 
     override fun setAudioTrack(languageCode: String?) = onMain {
@@ -821,7 +833,11 @@ class ExoPlayerController(
             val format = group.getTrackFormat(index)
             when (group.type) {
                 C.TRACK_TYPE_AUDIO -> audio = format.language
-                C.TRACK_TYPE_TEXT -> caption = format.id?.substringBefore(".asr") ?: format.language
+                // Not the format id: merged sources prefix it, and the player normalizes the language's case.
+                C.TRACK_TYPE_TEXT -> caption = currentResolved?.captions
+                    ?.firstOrNull { Util.normalizeLanguageCode(it.languageCode) == format.language }
+                    ?.languageCode
+                    ?: format.language
             }
         }
         _state.update {
