@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Share a video at the current time
+
 ## 1.2.0
 
 - Comments: tappable timestamps, mentions and links
