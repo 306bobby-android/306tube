@@ -26,6 +26,7 @@ Newest first. The release workflow copies the section matching the tag into the 
 - Downloads cut off by the app closing resume when it opens
 - Mini-player shows the video instead of its thumbnail
 - Removed the queue list under the comments; the Queue button opens it
+- Sharper thumbnails on full-width video cards
 
 ## 1.1.0
 
