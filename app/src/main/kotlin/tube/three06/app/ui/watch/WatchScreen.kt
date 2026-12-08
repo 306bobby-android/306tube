@@ -479,7 +479,8 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
     }
 
     val side: LazyListScope.() -> Unit = {
-        val panel = if (queue.items.size > 1) queue.items else d?.playlistPanel?.videos ?: emptyList()
+        // The queue has its own sheet behind the Queue chip; this is only YouTube's playlist for the video.
+        val panel = d?.playlistPanel?.videos?.takeIf { queue.items.size <= 1 } ?: emptyList()
         if (panel.size > 1) {
             item("panel-header") {
                 var expanded by rememberSaveable { mutableStateOf(true) }
@@ -493,16 +494,11 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(
-                                if (queue.items.size > 1) "Queue" else d?.playlistPanel?.title ?: "Playlist",
+                                d?.playlistPanel?.title ?: "Playlist",
                                 style = MaterialTheme.typography.titleSmall,
                             )
-                            val index = if (queue.items.size > 1) {
-                                queue.currentIndex
-                            } else {
-                                d?.playlistPanel?.currentIndex ?: 0
-                            }
                             Text(
-                                "${index + 1} / ${panel.size}",
+                                "${(d?.playlistPanel?.currentIndex ?: 0) + 1} / ${panel.size}",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )
@@ -515,16 +511,10 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                     if (expanded) {
                         Column(Modifier.height(240.dp)) {
                             LazyColumn {
-                                itemsIndexed(panel, key = { i, v -> "${v.id}:$i" }) { index, video ->
+                                itemsIndexed(panel, key = { i, v -> "${v.id}:$i" }) { _, video ->
                                     VideoRow(
                                         video,
-                                        onClick = {
-                                            if (queue.items.size > 1) {
-                                                graph.player.playQueue(queue.items, index)
-                                            } else {
-                                                play.play(video, panel, WatchEvent.Source.PLAYLIST)
-                                            }
-                                        },
+                                        onClick = { play.play(video, panel, WatchEvent.Source.PLAYLIST) },
                                         highlighted = video.id == current.id,
                                     )
                                 }
