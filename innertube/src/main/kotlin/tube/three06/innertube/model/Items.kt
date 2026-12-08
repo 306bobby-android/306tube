@@ -35,6 +35,7 @@ data class Video(
     val badges: List<String> = emptyList(),
     val isWatched: Boolean = false,
     val setVideoId: String? = null,
+    val membersOnly: Boolean = false,
 ) : Item
 
 @Serializable

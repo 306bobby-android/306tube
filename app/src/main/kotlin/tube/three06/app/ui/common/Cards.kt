@@ -62,6 +62,7 @@ fun Thumb(
     progressPercent: Int? = null,
     shape: RoundedCornerShape = RoundedCornerShape(12.dp),
     fallbacks: List<String> = emptyList(),
+    membersOnly: Boolean = false,
 ) {
     var failed by remember(url, fallbacks) { mutableIntStateOf(0) }
     Box(
@@ -76,6 +77,19 @@ fun Thumb(
             contentScale = ContentScale.Crop,
             onError = { if (failed < fallbacks.size) failed++ },
         )
+        if (membersOnly) {
+            Text(
+                "Members only",
+                Modifier
+                    .align(Alignment.TopStart)
+                    .padding(6.dp)
+                    .background(Color(0xE62BA640), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 4.dp, vertical = 1.dp),
+                color = Color.White,
+                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
         val label = when {
             isLive -> "LIVE"
             durationSeconds != null -> formatDuration(durationSeconds)
@@ -154,6 +168,7 @@ fun VideoCard(
             progressPercent,
             RoundedCornerShape(0.dp),
             fallbacks = if (branding?.thumbnailUrl != null) branding.thumbnailFallbacks(video) else listOf(video.thumbnailUrl),
+            membersOnly = video.membersOnly,
         )
         Row(
             Modifier.padding(start = if (tv) 8.dp else 12.dp, top = 10.dp, end = if (tv) 8.dp else 4.dp),
@@ -228,6 +243,7 @@ fun VideoRow(
             progressPercent,
             RoundedCornerShape(8.dp),
             fallbacks = branding.thumbnailFallbacks(video),
+            membersOnly = video.membersOnly,
         )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
@@ -273,6 +289,7 @@ fun CompactVideoCard(video: Video, onClick: () -> Unit, modifier: Modifier = Mod
             video.isLive,
             video.progressPercent,
             fallbacks = branding.thumbnailFallbacks(video),
+            membersOnly = video.membersOnly,
         )
         BrandedTitle(
             branding?.title ?: video.title,

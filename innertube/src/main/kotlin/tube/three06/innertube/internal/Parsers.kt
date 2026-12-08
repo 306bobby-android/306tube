@@ -285,6 +285,9 @@ private fun parseVideoRenderer(r: JsonElement): Video? {
         },
         resumeSeconds = r["navigationEndpoint"]["watchEndpoint"]["startTimeSeconds"].long,
         badges = r["badges"].list.mapNotNull { it["metadataBadgeRenderer"]["label"].str },
+        membersOnly = r["badges"].list.any {
+            membersOnlyBadge(it["metadataBadgeRenderer"]["style"].str, it["metadataBadgeRenderer"]["label"].str)
+        },
         isWatched = r["isWatched"].bool == true ||
             overlays.any {
                 (it["thumbnailOverlayResumePlaybackRenderer"]["percentDurationWatched"].int ?: 0) >= 100 ||
@@ -321,6 +324,10 @@ private fun parseShortsLockup(r: JsonElement): Video? {
         isShort = true,
     )
 }
+
+// The style is BADGE_STYLE_TYPE_MEMBERS_ONLY or BADGE_MEMBERS_ONLY depending on the renderer.
+private fun membersOnlyBadge(style: String?, label: String?): Boolean =
+    style?.contains("MEMBERS_ONLY") == true || label.equals("Members only", ignoreCase = true)
 
 private class BadgeInfo(val duration: Long?, val live: Boolean, val countText: String?)
 
@@ -412,6 +419,9 @@ private fun parseLockup(r: JsonElement): Item? {
             isShort = r["rendererContext"].findFirst("reelWatchEndpoint") != null,
             progressPercent = image.findFirst("thumbnailOverlayProgressBarViewModel")["startPercent"].int,
             resumeSeconds = r["rendererContext"].findFirst("watchEndpoint")["startTimeSeconds"].long,
+            membersOnly = r["metadata"].findAll("badgeViewModel").any {
+                membersOnlyBadge(it["badgeStyle"].str, it["badgeText"].str)
+            },
         )
 
         type.contains("PLAYLIST") || type.contains("PODCAST") || type.contains("ALBUM") ||
