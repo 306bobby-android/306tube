@@ -3,7 +3,14 @@
 <head>
 <meta charset="utf-8">
 <!--LIB-->
-<script>var meriyah = lib.meriyah, astring = lib.astring;</script>
+<script>
+// The core script asks for its parser libraries through require().
+function require(name) {
+  var result = (lib && lib.lib ? lib.lib : lib)[name];
+  if (!result) throw "Missing library: " + name;
+  return result;
+}
+</script>
 <!--CORE-->
 <script>
 var players = {};
@@ -15,7 +22,7 @@ function prepare(id, playerId, url) {
   fetch(url)
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status + " for player"); return r.text(); })
     .then(function (js) {
-      var out = jsc({ type: "player", player: js, requests: [], output_preprocessed: true });
+      var out = jsc.default({ type: "player", player: js, requests: [], output_preprocessed: true });
       if (out.type !== "result") throw new Error(out.error);
       players[playerId] = out.preprocessed_player;
       reply(id, { type: "result" });
@@ -27,7 +34,7 @@ function solve(id, playerId, requestsJson) {
   var pre = players[playerId];
   if (!pre) { reply(id, { type: "error", error: "player not prepared" }); return; }
   try {
-    reply(id, jsc({ type: "preprocessed", preprocessed_player: pre, requests: JSON.parse(requestsJson) }));
+    reply(id, jsc.default({ type: "preprocessed", preprocessed_player: pre, requests: JSON.parse(requestsJson) }));
   } catch (e) {
     reply(id, { type: "error", error: String(e) });
   }
