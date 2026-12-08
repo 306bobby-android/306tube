@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.1
 
 - Share a video at the current time
 - Fixed members-only videos failing with 403 or stuck at 360p
