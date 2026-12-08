@@ -145,7 +145,7 @@ fun VideoCard(
             .padding(bottom = 12.dp),
     ) {
         Thumb(
-            branding?.thumbnailUrl ?: video.thumbnailUrl,
+            branding?.thumbnailUrl ?: video.largeThumbnailUrl,
             Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 9f),
@@ -153,7 +153,7 @@ fun VideoCard(
             video.isLive,
             progressPercent,
             RoundedCornerShape(0.dp),
-            fallbacks = branding.thumbnailFallbacks(video),
+            fallbacks = if (branding?.thumbnailUrl != null) branding.thumbnailFallbacks(video) else listOf(video.thumbnailUrl),
         )
         Row(
             Modifier.padding(start = if (tv) 8.dp else 12.dp, top = 10.dp, end = if (tv) 8.dp else 4.dp),

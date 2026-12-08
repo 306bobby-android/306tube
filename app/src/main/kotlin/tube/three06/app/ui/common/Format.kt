@@ -33,6 +33,15 @@ fun List<Thumbnail>.best(minWidth: Int = 320): String? =
 val Video.thumbnailUrl: String
     get() = thumbnails.best() ?: "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
+/**
+ * For cards as wide as the screen. YouTube lists nothing wider than 336 px, so the 720p still is
+ * asked for by name; older uploads don't have one and need [thumbnailUrl] as a fallback.
+ */
+val Video.largeThumbnailUrl: String
+    get() = thumbnails.filter { (it.width ?: 0) >= 640 }.minByOrNull { it.width ?: 0 }?.url
+        // A stream's listed thumbnail is a recent frame; hq720 would be a stale one.
+        ?: if (isLive || isUpcoming) thumbnailUrl else "https://i.ytimg.com/vi/$id/hq720.jpg"
+
 val ChannelRef.avatarUrl: String?
     get() = avatar.best(48)
 
