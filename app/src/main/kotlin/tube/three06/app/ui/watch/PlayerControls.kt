@@ -2,8 +2,12 @@ package tube.three06.app.ui.watch
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
@@ -17,6 +21,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,12 +30,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.CastConnected
@@ -56,6 +65,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,6 +89,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -86,8 +97,12 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.Locale
 import kotlinx.coroutines.delay
@@ -734,70 +749,111 @@ private fun QualityButton(state: PlayerState, controller: PlayerController) {
 
 @Composable
 private fun SettingsMenu(menu: Menu, state: PlayerState, controller: PlayerController, setMenu: (Menu) -> Unit) {
-    DropdownMenu(expanded = menu != Menu.NONE, onDismissRequest = { setMenu(Menu.NONE) }) {
-        when (menu) {
-            Menu.MAIN -> {
-                DropdownMenuItem(
-                    text = { Text("Quality · ${qualityLabel(state)}") },
-                    onClick = { setMenu(Menu.QUALITY) },
-                    leadingIcon = { Icon(Icons.Default.HighQuality, null) },
-                )
-                DropdownMenuItem(
-                    text = { Text("Speed · ${state.speed}x") },
-                    onClick = { setMenu(Menu.SPEED) },
-                    leadingIcon = { Icon(Icons.Default.Speed, null) },
-                )
-                DropdownMenuItem(
-                    text = {
-                        val current = state.captions.firstOrNull { it.languageCode == state.selectedCaption }
-                        Text("Captions · ${current?.name ?: "Off"}")
-                    },
-                    onClick = { setMenu(Menu.CAPTIONS) },
-                    leadingIcon = { Icon(Icons.Default.ClosedCaption, null) },
-                )
-                DropdownMenuItem(
-                    text = { Text(if (state.audioOnly) "Audio only · On" else "Audio only · Off") },
-                    onClick = {
-                        controller.setAudioOnly(!state.audioOnly)
-                        setMenu(Menu.NONE)
-                    },
-                )
-            }
-            Menu.QUALITY -> {
-                MenuChoice(autoLabel(state), state.quality == QualitySelection.Auto) {
-                    controller.setQuality(QualitySelection.Auto)
-                    setMenu(Menu.NONE)
-                }
-                state.availableQualities.distinctBy { it.height }.sortedByDescending { it.height }.forEach { option ->
-                    MenuChoice(option.label, (state.quality as? QualitySelection.Height)?.maxHeight == option.height) {
-                        controller.setQuality(QualitySelection.Height(option.height))
-                        setMenu(Menu.NONE)
-                    }
+    // Closing sets the menu to NONE; keep drawing the last page or the popup empties mid-animation.
+    var page by remember { mutableStateOf(menu) }
+    if (menu != Menu.NONE) page = menu
+    // Not a DropdownMenu: that one only fades out, and this should close back into its button.
+    val visible = remember { MutableTransitionState(false) }
+    visible.targetState = menu != Menu.NONE
+    if (!visible.currentState && !visible.targetState) return
+    val origin = TransformOrigin(1f, 0f)
+    Popup(
+        alignment = Alignment.TopEnd,
+        offset = IntOffset(0, with(LocalDensity.current) { 48.dp.roundToPx() }),
+        onDismissRequest = { setMenu(Menu.NONE) },
+        properties = PopupProperties(focusable = true),
+    ) {
+        AnimatedVisibility(
+            visibleState = visible,
+            enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.6f, transformOrigin = origin),
+            exit = fadeOut(tween(120)) + scaleOut(tween(120), targetScale = 0.6f, transformOrigin = origin),
+        ) {
+            Surface(
+                shape = MaterialTheme.shapes.extraSmall,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shadowElevation = 3.dp,
+            ) {
+                Column(
+                    Modifier
+                        .width(IntrinsicSize.Max)
+                        .widthIn(min = 112.dp, max = 280.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 8.dp),
+                ) {
+                    SettingsMenuPage(page, state, controller, setMenu)
                 }
             }
-            Menu.SPEED -> listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
-                MenuChoice("${speed}x", state.speed == speed) {
-                    controller.setSpeed(speed)
-                    setMenu(Menu.NONE)
-                }
-            }
-            Menu.CAPTIONS -> {
-                MenuChoice("Off", state.selectedCaption == null) {
-                    controller.setCaptions(null)
-                    setMenu(Menu.NONE)
-                }
-                state.captions.forEach { option ->
-                    MenuChoice(
-                        if (option.autoGenerated) "${option.name} (auto)" else option.name,
-                        state.selectedCaption == option.languageCode,
-                    ) {
-                        controller.setCaptions(option.languageCode)
-                        setMenu(Menu.NONE)
-                    }
-                }
-            }
-            Menu.NONE -> {}
         }
+    }
+}
+
+@Composable
+private fun SettingsMenuPage(page: Menu, state: PlayerState, controller: PlayerController, setMenu: (Menu) -> Unit) {
+    when (page) {
+        Menu.MAIN -> {
+            DropdownMenuItem(
+                text = { Text("Quality · ${qualityLabel(state)}") },
+                onClick = { setMenu(Menu.QUALITY) },
+                leadingIcon = { Icon(Icons.Default.HighQuality, null) },
+            )
+            DropdownMenuItem(
+                text = { Text("Speed · ${state.speed}x") },
+                onClick = { setMenu(Menu.SPEED) },
+                leadingIcon = { Icon(Icons.Default.Speed, null) },
+            )
+            DropdownMenuItem(
+                text = {
+                    val current = state.captions.firstOrNull { it.languageCode == state.selectedCaption }
+                    // Track names such as "Bangla (auto-generated)" wrapped onto a second line.
+                    val name = current?.name?.replace(" (auto-generated)", " (auto)") ?: "Off"
+                    Text("Captions · $name", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                onClick = { setMenu(Menu.CAPTIONS) },
+                leadingIcon = { Icon(Icons.Default.ClosedCaption, null) },
+            )
+            DropdownMenuItem(
+                text = { Text(if (state.audioOnly) "Audio only · On" else "Audio only · Off") },
+                onClick = {
+                    controller.setAudioOnly(!state.audioOnly)
+                    setMenu(Menu.NONE)
+                },
+                leadingIcon = { Icon(Icons.Default.Headphones, null) },
+            )
+        }
+        Menu.QUALITY -> {
+            MenuChoice(autoLabel(state), state.quality == QualitySelection.Auto) {
+                controller.setQuality(QualitySelection.Auto)
+                setMenu(Menu.NONE)
+            }
+            state.availableQualities.distinctBy { it.height }.sortedByDescending { it.height }.forEach { option ->
+                MenuChoice(option.label, (state.quality as? QualitySelection.Height)?.maxHeight == option.height) {
+                    controller.setQuality(QualitySelection.Height(option.height))
+                    setMenu(Menu.NONE)
+                }
+            }
+        }
+        Menu.SPEED -> listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).forEach { speed ->
+            MenuChoice("${speed}x", state.speed == speed) {
+                controller.setSpeed(speed)
+                setMenu(Menu.NONE)
+            }
+        }
+        Menu.CAPTIONS -> {
+            MenuChoice("Off", state.selectedCaption == null) {
+                controller.setCaptions(null)
+                setMenu(Menu.NONE)
+            }
+            state.captions.forEach { option ->
+                MenuChoice(
+                    if (option.autoGenerated) "${option.name} (auto)" else option.name,
+                    state.selectedCaption == option.languageCode,
+                ) {
+                    controller.setCaptions(option.languageCode)
+                    setMenu(Menu.NONE)
+                }
+            }
+        }
+        Menu.NONE -> {}
     }
 }
 
