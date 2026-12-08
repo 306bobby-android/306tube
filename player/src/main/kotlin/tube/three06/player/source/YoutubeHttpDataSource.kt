@@ -1,6 +1,7 @@
 package tube.three06.player.source
 
 import android.net.Uri
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
@@ -19,9 +20,14 @@ import org.schabi.newpipe.extractor.services.youtube.YoutubeParsingHelper
 import tube.three06.innertube.ClientKind
 import tube.three06.innertube.Clients
 import tube.three06.player.internal.OkHttpDownloader
+import tube.three06.player.internal.StreamUrls
 import java.io.IOException
 import java.io.InputStream
 import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
+import java.util.concurrent.ConcurrentHashMap
 
 @OptIn(UnstableApi::class)
 class YoutubeHttpDataSource private constructor(
@@ -105,7 +111,7 @@ class YoutubeHttpDataSource private constructor(
         transferInitializing(dataSpec)
 
         val response = try {
-            client.newCall(buildRequest(dataSpec)).execute()
+            execute(dataSpec)
         } catch (e: IOException) {
             throw HttpDataSource.HttpDataSourceException.createForIOException(
                 e,
@@ -171,10 +177,46 @@ class YoutubeHttpDataSource private constructor(
         return bytesToRead
     }
 
-    private fun buildRequest(dataSpec: DataSpec): Request {
+    private fun execute(dataSpec: DataSpec): Response {
+        val original = dataSpec.uri.toString()
+        val host = dataSpec.uri.host
+        val known = host?.let { unreachable[it] }
+        // Requests are numbered, so each attempt needs the same number.
+        val number = requestNumber
+        if (known != null) {
+            StreamUrls.alternateNodeUrls(original).firstOrNull { Uri.parse(it).host == known }?.let {
+                try {
+                    return client.newCall(buildRequest(dataSpec, it)).execute()
+                } catch (_: IOException) {
+                    unreachable.remove(host)
+                    requestNumber = number
+                }
+            }
+        }
+        try {
+            return client.newCall(buildRequest(dataSpec, original)).execute()
+        } catch (e: IOException) {
+            if (e !is UnknownHostException && e !is ConnectException && e !is NoRouteToHostException) throw e
+            for (alternate in StreamUrls.alternateNodeUrls(original)) {
+                requestNumber = number
+                val response = try {
+                    client.newCall(buildRequest(dataSpec, alternate)).execute()
+                } catch (_: IOException) {
+                    continue
+                }
+                val alternateHost = Uri.parse(alternate).host
+                Log.w(TAG, "$host unreachable (${e.javaClass.simpleName}); using $alternateHost")
+                if (host != null && alternateHost != null) unreachable[host] = alternateHost
+                return response
+            }
+            throw e
+        }
+    }
+
+    private fun buildRequest(dataSpec: DataSpec, from: String): Request {
         val position = dataSpec.position
         val length = dataSpec.length
-        var url = dataSpec.uri.toString()
+        var url = from
         val isVideoPlayback = dataSpec.uri.path?.startsWith("/videoplayback") == true
 
         if (isVideoPlayback && rnParameterEnabled && !url.contains(RN_PARAMETER)) {
@@ -316,6 +358,11 @@ class YoutubeHttpDataSource private constructor(
         val POST_BODY = byteArrayOf(0x78, 0)
 
         private val CLIENT_PARAM = Regex("[?&]c=([A-Z_]+)")
+
+        const val TAG = "YoutubeHttpDataSource"
+
+        // Cache node host -> the node that answered in its place, so later segments skip the failure.
+        val unreachable = ConcurrentHashMap<String, String>()
 
         private fun knownClientUserAgent(clientName: String): String? =
             ClientKind.entries
