@@ -1,7 +1,5 @@
 # Changelog
 
-Newest first. The release workflow copies the section matching the tag into the GitHub release, so heading has to be exact tag: `## 1.0.0`.
-
 ## 1.2.0
 
 - Comments: tappable timestamps, mentions and links
