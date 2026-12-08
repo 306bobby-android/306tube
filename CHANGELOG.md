@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.2
+
+- Fixed playback failing with "Unable to resolve host" on networks without IPv6
+
 ## 1.2.1
 
 - Share a video at the current time
