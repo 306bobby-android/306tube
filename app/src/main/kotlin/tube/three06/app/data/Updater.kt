@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.SystemClock
@@ -91,6 +92,8 @@ class Updater(
 
     /** The once-a-day check on launch. Stays quiet unless there is something new. */
     fun autoCheck() {
+        // A debug build has its own package, so a release can never install over it.
+        if (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) return
         val s = settings.current
         if (!s.checkForUpdates || System.currentTimeMillis() - s.lastUpdateCheck < CHECK_INTERVAL_MILLIS) return
         check(manual = false)

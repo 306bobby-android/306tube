@@ -40,6 +40,8 @@ android {
 
     buildTypes {
         debug {
+            // Installs next to a release build, which is signed with a different key.
+            applicationIdSuffix = ".debug"
             // emulators, the TV images in particular, are x86_64 only
             ndk { abiFilters += "x86_64" }
         }
