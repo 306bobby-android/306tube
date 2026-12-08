@@ -52,11 +52,11 @@ import kotlinx.coroutines.launch
 import tube.three06.innertube.model.Video
 import tube.three06.player.Playback
 
-fun shareVideo(context: Context, video: Video) {
+fun shareVideo(context: Context, video: Video, atSeconds: Long? = null) {
     val intent = Intent(Intent.ACTION_SEND).apply {
         type = "text/plain"
         putExtra(Intent.EXTRA_SUBJECT, video.title)
-        putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${video.id}")
+        putExtra(Intent.EXTRA_TEXT, "https://youtu.be/${video.id}" + (atSeconds?.let { "?t=$it" } ?: ""))
     }
     context.startActivity(Intent.createChooser(intent, "Share video"))
 }
@@ -164,6 +164,14 @@ fun VideoMenuSheet(video: Video, onAddToTvQueue: (() -> Unit)? = null, onDismiss
         MenuRow(Icons.Default.Share, "Share") {
             shareVideo(context, video)
             onDismiss()
+        }
+        val playing by graph.player.state.collectAsStateWithLifecycle()
+        val seconds = playing.positionMs / 1000
+        if (playing.current?.id == video.id && !playing.isLive && seconds > 0) {
+            MenuRow(Icons.Default.Share, "Share at ${formatDuration(seconds)}") {
+                shareVideo(context, video, seconds)
+                onDismiss()
+            }
         }
         MenuRow(Icons.Default.NotInterested, "Not interested") {
             run("We'll show less of this") {

@@ -44,6 +44,8 @@ import androidx.compose.material.icons.outlined.ThumbUp
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -259,11 +261,32 @@ fun WatchDetails(vm: WatchViewModel, modifier: Modifier = Modifier, player: @Com
                     )
                 }
                 item {
-                    AssistChip(
-                        onClick = { shareVideo(context, current) },
-                        label = { Text("Share") },
-                        leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
-                    )
+                    var choosing by remember { mutableStateOf(false) }
+                    val seconds = playerState.positionMs / 1000
+                    val timed = !playerState.isLive && seconds > 0
+                    Box {
+                        AssistChip(
+                            onClick = { if (timed) choosing = true else shareVideo(context, current) },
+                            label = { Text("Share") },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                        )
+                        DropdownMenu(choosing, onDismissRequest = { choosing = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Share video") },
+                                onClick = {
+                                    choosing = false
+                                    shareVideo(context, current)
+                                },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Share at ${formatDuration(seconds)}") },
+                                onClick = {
+                                    choosing = false
+                                    shareVideo(context, current, seconds)
+                                },
+                            )
+                        }
+                    }
                 }
                 item {
                     AssistChip(
