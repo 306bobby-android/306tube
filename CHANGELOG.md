@@ -3,8 +3,11 @@
 ## Unreleased
 
 - Share a video at the current time
-- Fixed members-only videos and streams failing with 403
+- Fixed members-only videos failing with 403 or stuck at 360p
 - Members only tag on video thumbnails
+- Videos with many caption languages start faster
+- Fixed the captions menu showing Off while captions are on
+- Player menu closes back into its button
 
 ## 1.2.0
 
