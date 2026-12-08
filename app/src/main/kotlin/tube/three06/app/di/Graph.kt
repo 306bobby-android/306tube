@@ -90,8 +90,8 @@ class AppGraph private constructor(val context: Context) {
         Playback.signedInAccess = {
             val credentials = session.current
             if (credentials.signedIn) {
-                SignedInAccess(credentials.poTokenIdentifier ?: "") { videoId, poToken ->
-                    (youTube as InnerTubeClient).player(videoId, ClientKind.MWEB, null, null, poToken)
+                SignedInAccess(credentials.poTokenIdentifier ?: "") { videoId, client, signatureTimestamp, poToken ->
+                    (youTube as InnerTubeClient).player(videoId, client, null, signatureTimestamp, poToken)
                 }
             } else {
                 null

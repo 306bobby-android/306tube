@@ -18,20 +18,21 @@ var players = {};
 function reply(id, obj) { Solver.onResult(id, JSON.stringify(obj)); }
 
 function prepare(id, playerId, url) {
-  if (players[playerId]) { reply(id, { type: "result" }); return; }
+  if (players[playerId]) { reply(id, { type: "result", sts: players[playerId].sts }); return; }
   fetch(url)
     .then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status + " for player"); return r.text(); })
     .then(function (js) {
       var out = jsc.default({ type: "player", player: js, requests: [], output_preprocessed: true });
       if (out.type !== "result") throw new Error(out.error);
-      players[playerId] = out.preprocessed_player;
-      reply(id, { type: "result" });
+      var sts = /(?:signatureTimestamp|sts)\s*:\s*([0-9]{5,8})/.exec(js);
+      players[playerId] = { pre: out.preprocessed_player, sts: sts ? parseInt(sts[1], 10) : null };
+      reply(id, { type: "result", sts: players[playerId].sts });
     })
     .catch(function (e) { reply(id, { type: "error", error: String(e) }); });
 }
 
 function solve(id, playerId, requestsJson) {
-  var pre = players[playerId];
+  var pre = players[playerId] && players[playerId].pre;
   if (!pre) { reply(id, { type: "error", error: "player not prepared" }); return; }
   try {
     reply(id, jsc.default({ type: "preprocessed", preprocessed_player: pre, requests: JSON.parse(requestsJson) }));

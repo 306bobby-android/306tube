@@ -7,13 +7,14 @@ import android.os.Looper
 import androidx.annotation.MainThread
 import okhttp3.OkHttpClient
 import tube.three06.innertube.model.PlayerResponse
+import tube.three06.innertube.ClientKind
 import tube.three06.innertube.model.Video
 import tube.three06.player.offline.OfflineMedia
 import java.util.concurrent.FutureTask
 
 class SignedInAccess(
     val poTokenIdentifier: String,
-    val player: suspend (videoId: String, poToken: String?) -> PlayerResponse?,
+    val player: suspend (videoId: String, client: ClientKind, signatureTimestamp: Int?, poToken: String?) -> PlayerResponse?,
 )
 
 object Playback {

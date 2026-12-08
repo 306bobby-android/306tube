@@ -114,6 +114,18 @@ object Clients {
         wantsSignatureTimestamp = true,
     )
 
+    // An old TV version still gets stream URLs for signed-in playback; current web clients get none.
+    // Its signature timestamp has to come from the "tcl" player script.
+    val TVHTML5_DOWNGRADED = ClientInfo(
+        kind = ClientKind.TVHTML5_DOWNGRADED,
+        clientName = "TVHTML5",
+        clientVersion = "5.20260707",
+        clientId = 7,
+        userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+        platform = "TV",
+        wantsSignatureTimestamp = true,
+    )
+
     val TVHTML5_EMBEDDED = ClientInfo(
         kind = ClientKind.TVHTML5_EMBEDDED,
         clientName = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
@@ -132,6 +144,7 @@ object Clients {
         ClientKind.ANDROID_VR -> ANDROID_VR
         ClientKind.IOS -> IOS
         ClientKind.TVHTML5 -> TVHTML5
+        ClientKind.TVHTML5_DOWNGRADED -> TVHTML5_DOWNGRADED
         ClientKind.TVHTML5_EMBEDDED -> TVHTML5_EMBEDDED
     }
 }

@@ -22,9 +22,28 @@ internal class JsChallengeSolver(
 
     class Solution(val n: Map<String, String>, val sig: Map<String, String>)
 
-    suspend fun solve(n: Collection<String>, sig: Collection<String>): Solution? {
+    /** Builds of the player script. They differ in signature timestamp, so request and solver must agree. */
+    enum class PlayerVariant(val path: String) {
+        MAIN("player_ias.vflset/en_US/base.js"),
+        TCL("player_ias_tcl.vflset/en_US/base.js"),
+    }
+
+    suspend fun solve(
+        n: Collection<String>,
+        sig: Collection<String>,
+        variant: PlayerVariant = PlayerVariant.MAIN,
+    ): Solution? {
         if (n.isEmpty() && sig.isEmpty()) return Solution(emptyMap(), emptyMap())
-        return try {
+        return prepared(variant) { webView, key, _ -> webView.solve(key, n, sig) }
+    }
+
+    suspend fun signatureTimestamp(variant: PlayerVariant): Int? = prepared(variant) { _, _, sts -> sts }
+
+    private suspend fun <T> prepared(
+        variant: PlayerVariant,
+        block: suspend (SolverWebView, key: String, sts: Int?) -> T,
+    ): T? =
+        try {
             withTimeout(TIMEOUT_MS) {
                 lock.withLock {
                     val id = currentPlayerId()
@@ -33,15 +52,15 @@ internal class JsChallengeSolver(
                             host?.let { old -> withContext(Dispatchers.Main) { old.close() } }
                             host = fresh
                         }
-                    webView.prepare(id)
-                    webView.solve(id, n, sig)
+                    val key = "$id/${variant.name}"
+                    val sts = webView.prepare(key, "https://www.youtube.com/s/player/$id/${variant.path}")
+                    block(webView, key, sts)
                 }
             }
         } catch (e: Exception) {
             Log.w(TAG, "JS challenge solving failed", e)
             null
         }
-    }
 
     private suspend fun currentPlayerId(): String {
         val now = System.currentTimeMillis()

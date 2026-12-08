@@ -1,9 +1,11 @@
 package tube.three06.player.jsc
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.util.Log
 import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
@@ -18,7 +20,7 @@ internal class SolverWebView private constructor(context: Context) {
     private val webView = WebView(context)
     private val ready = CompletableDeferred<Unit>()
     private val pending = ConcurrentHashMap<String, CompletableDeferred<String>>()
-    private val prepared = HashSet<String>()
+    private val prepared = HashMap<String, Int?>()
 
     @Volatile
     var alive = true
@@ -34,13 +36,16 @@ internal class SolverWebView private constructor(context: Context) {
         pending.remove(requestId)?.complete(json)
     }
 
-    suspend fun prepare(playerId: String) {
-        if (playerId in prepared) return
-        val result = JSONObject(call("prepare", JSONObject.quote(playerId), JSONObject.quote(playerUrl(playerId))))
+    /** Loads the player script at [url] under [key] and returns its signature timestamp. */
+    suspend fun prepare(key: String, url: String): Int? {
+        if (key in prepared) return prepared[key]
+        val result = JSONObject(call("prepare", JSONObject.quote(key), JSONObject.quote(url)))
         check(result.optString("type") == "result") {
-            "solver could not prepare player $playerId: ${result.optString("error")}"
+            "solver could not prepare player $key: ${result.optString("error")}"
         }
-        prepared.add(playerId)
+        val sts = result.optInt("sts", 0).takeIf { it > 0 }
+        prepared[key] = sts
+        return sts
     }
 
     suspend fun solve(playerId: String, n: Collection<String>, sig: Collection<String>): JsChallengeSolver.Solution {
@@ -75,9 +80,17 @@ internal class SolverWebView private constructor(context: Context) {
         val deferred = CompletableDeferred<String>()
         pending[id] = deferred
         withContext(Dispatchers.Main) {
-            webView.evaluateJavascript("$function(${JSONObject.quote(id)}, ${args.joinToString(", ")})", null)
+            val quotedId = JSONObject.quote(id)
+            // Answer even when the page no longer has the function, or the caller waits out its timeout.
+            webView.evaluateJavascript(
+                "typeof $function === 'function' ? $function($quotedId, ${args.joinToString(", ")}) : " +
+                    "$JS_INTERFACE.onResult($quotedId, '{\"type\":\"error\",\"error\":\"$PAGE_LOST\"}')",
+                null,
+            )
         }
-        return deferred.await()
+        val result = deferred.await()
+        if (PAGE_LOST in result) alive = false
+        return result
     }
 
     fun close() {
@@ -91,12 +104,20 @@ internal class SolverWebView private constructor(context: Context) {
         webView.settings.javaScriptEnabled = true
         webView.addJavascriptInterface(this, JS_INTERFACE)
         webView.webViewClient = object : WebViewClient() {
+            // The player script, once run here, sends the page to m.youtube.com, which would take
+            // the solver functions with it and leave every later call waiting.
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = true
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                if (url == null || url.trimEnd('/') == BASE_URL) return
+                Log.w(TAG, "solver page navigated away; discarding it")
+                view.stopLoading()
+                lost("solver page navigated away")
+            }
+
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                 Log.w(TAG, "solver WebView renderer gone")
-                alive = false
-                pending.values.forEach { it.completeExceptionally(IllegalStateException("solver renderer gone")) }
-                pending.clear()
-                if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException("solver renderer gone"))
+                lost("solver renderer gone")
                 // Returning true keeps the app alive; the next solve builds a fresh WebView.
                 return true
             }
@@ -107,15 +128,21 @@ internal class SolverWebView private constructor(context: Context) {
             .replace("<!--LIB-->", "<script>${asset("yt.solver.lib.min.js")}</script>")
             .replace("<!--CORE-->", "<script>${asset("yt.solver.core.min.js")}</script>")
         // The page fetches base.js itself, so it needs the YouTube origin.
-        webView.loadDataWithBaseURL("https://www.youtube.com", html, "text/html", "utf-8", null)
+        webView.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
+    }
+
+    private fun lost(reason: String) {
+        alive = false
+        pending.values.forEach { it.completeExceptionally(IllegalStateException(reason)) }
+        pending.clear()
+        if (!ready.isCompleted) ready.completeExceptionally(IllegalStateException(reason))
     }
 
     companion object {
         private const val TAG = "SolverWebView"
         private const val JS_INTERFACE = "Solver"
-
-        fun playerUrl(playerId: String): String =
-            "https://www.youtube.com/s/player/$playerId/player_ias.vflset/en_US/base.js"
+        private const val BASE_URL = "https://www.youtube.com"
+        private const val PAGE_LOST = "solver page lost"
 
         suspend fun create(context: Context): SolverWebView = withContext(Dispatchers.Main) {
             val webView = SolverWebView(context.applicationContext)

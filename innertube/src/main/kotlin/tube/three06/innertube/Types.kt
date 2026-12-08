@@ -10,6 +10,6 @@ class NotFoundException(message: String) : InnerTubeException(message)
 
 class ApiException(val httpCode: Int, val status: String?, message: String) : InnerTubeException(message)
 
-enum class ClientKind { WEB, WEB_EMBEDDED, MWEB, ANDROID, ANDROID_VR, IOS, TVHTML5, TVHTML5_EMBEDDED }
+enum class ClientKind { WEB, WEB_EMBEDDED, MWEB, ANDROID, ANDROID_VR, IOS, TVHTML5, TVHTML5_DOWNGRADED, TVHTML5_EMBEDDED }
 
 enum class PlaylistPrivacy { PUBLIC, UNLISTED, PRIVATE }

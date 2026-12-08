@@ -1,6 +1,8 @@
 package tube.three06.player
 
 import android.content.Context
+import android.os.SystemClock
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -62,9 +64,11 @@ class NewPipeStreamResolver(
             inFlight.getOrPut(videoId) {
                 scope.async {
                     try {
+                        val started = SystemClock.elapsedRealtime()
                         val streams = try {
                             fetch(videoId)
                         } catch (e: Exception) {
+                            Log.i(TAG, "anonymous resolve failed after ${SystemClock.elapsedRealtime() - started} ms: ${e.javaClass.simpleName}")
                             signedInFallback(videoId, e)
                         }
                         val result = if (streams.captions.isEmpty()) {
@@ -107,14 +111,25 @@ class NewPipeStreamResolver(
 
     private suspend fun signedInFallback(videoId: String, original: Exception): ResolvedStreams {
         val access = signedInAccess() ?: throw original
+        tvStreams(access, videoId)?.let { return it }
+        val t0 = SystemClock.elapsedRealtime()
         val poToken = poTokens.poToken(access.poTokenIdentifier)
-        val response = runCatching { access.player(videoId, poToken) }.getOrNull() ?: throw original
+        val t1 = SystemClock.elapsedRealtime()
+        val response = runCatching { access.player(videoId, ClientKind.MWEB, null, poToken) }
+            .onFailure { Log.w(TAG, "signed-in player request failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrNull() ?: throw original
+        val t2 = SystemClock.elapsedRealtime()
         if (!response.playability.ok) {
             throw VideoUnavailableException(
                 response.playability.reason ?: original.message ?: "Video unavailable",
             )
         }
         val streams = mapPlayer(videoId, response, poToken)
+        Log.i(
+            TAG,
+            "mweb resolve: poToken ${t1 - t0} ms (${if (poToken != null) "ok" else "none"}), " +
+                "player ${t2 - t1} ms, solve ${SystemClock.elapsedRealtime() - t2} ms; ${describe(response, streams)}",
+        )
         if (streams.videoStreams.isEmpty() && streams.muxedStreams.isEmpty() &&
             streams.hlsManifestUrl == null && streams.dashManifestUrl == null
         ) {
@@ -123,7 +138,54 @@ class NewPipeStreamResolver(
         return streams
     }
 
-    private suspend fun mapPlayer(videoId: String, p: PlayerResponse, poToken: String?): ResolvedStreams {
+    /**
+     * The TV client is the one that still hands a signed-in session separate video and audio URLs;
+     * the web clients only get a 360p muxed stream. Null when it has nothing playable.
+     */
+    private suspend fun tvStreams(access: SignedInAccess, videoId: String): ResolvedStreams? {
+        val t0 = SystemClock.elapsedRealtime()
+        val variant = JsChallengeSolver.PlayerVariant.TCL
+        val sts = challenges.signatureTimestamp(variant) ?: return null
+        val t1 = SystemClock.elapsedRealtime()
+        val response = runCatching { access.player(videoId, ClientKind.TVHTML5_DOWNGRADED, sts, null) }
+            .onFailure { Log.w(TAG, "tv player request failed: ${it.javaClass.simpleName}: ${it.message}") }
+            .getOrNull() ?: return null
+        val t2 = SystemClock.elapsedRealtime()
+        if (!response.playability.ok) {
+            Log.i(TAG, "tv resolve: not playable: ${response.playability.status} ${response.playability.reason}")
+            return null
+        }
+        val streams = mapPlayer(videoId, response, null, variant, requireSolution = true)
+        Log.i(
+            TAG,
+            "tv resolve: sts ${t1 - t0} ms, player ${t2 - t1} ms, solve ${SystemClock.elapsedRealtime() - t2} ms; " +
+                if (streams == null) "challenge not solved" else describe(response, streams),
+        )
+        return streams?.takeIf {
+            it.videoStreams.isNotEmpty() || it.hlsManifestUrl != null || it.dashManifestUrl != null
+        }
+    }
+
+    private fun describe(response: PlayerResponse, streams: ResolvedStreams): String {
+        fun List<StreamFormat>.shape() =
+            "$size (url ${count { it.url != null }}, cipher ${count { it.signatureCipher != null }})"
+        return "adaptive ${response.adaptiveFormats.shape()}, muxed ${response.formats.shape()}, " +
+            "hls ${response.hlsManifestUrl != null}, dash ${response.dashManifestUrl != null}, live ${response.isLive}; " +
+            "playable video ${streams.videoStreams.map { it.height }.distinct().sortedDescending()}, " +
+            "audio ${streams.audioStreams.size}, muxed ${streams.muxedStreams.map { it.height }}"
+    }
+
+    private suspend fun mapPlayer(videoId: String, p: PlayerResponse, poToken: String?): ResolvedStreams =
+        checkNotNull(mapPlayer(videoId, p, poToken, JsChallengeSolver.PlayerVariant.MAIN, requireSolution = false))
+
+    /** Null only when [requireSolution] is set and the challenges could not be solved. */
+    private suspend fun mapPlayer(
+        videoId: String,
+        p: PlayerResponse,
+        poToken: String?,
+        variant: JsChallengeSolver.PlayerVariant,
+        requireSolution: Boolean,
+    ): ResolvedStreams? {
         class Candidate(
             val format: StreamFormat,
             val url: String,
@@ -148,7 +210,9 @@ class NewPipeStreamResolver(
 
         val nChallenges = candidates.mapNotNull { StreamUrls.queryParam(it.url, "n") }.toSet()
         val sigChallenges = candidates.mapNotNull { it.sig }.toSet()
-        val solution = challenges.solve(nChallenges, sigChallenges)
+        val solution = challenges.solve(nChallenges, sigChallenges, variant)
+        // NewPipe's fallback below only knows the main player script.
+        if (solution == null && requireSolution) return null
 
         // The WebView solver is preferred; NewPipe's own deobfuscation is only the fallback.
         fun finalUrl(c: Candidate): String? {
@@ -191,8 +255,14 @@ class NewPipeStreamResolver(
             hasAudio,
         )
 
-        fun manifest(url: String?): String? =
-            url?.let { if (poToken != null && "pot=" !in it) StreamUrls.withQueryParam(it, "pot", poToken) else it }
+        // Manifest URLs carry their parameters as path segments, so the token goes in as one too.
+        fun manifest(url: String?): String? = url?.let {
+            when {
+                poToken == null || "/pot/" in it || "pot=" in it -> it
+                '?' in it -> StreamUrls.withQueryParam(it, "pot", poToken)
+                else -> it.trimEnd('/') + "/pot/" + poToken
+            }
+        }
 
         val resolved = candidates.mapNotNull { c -> finalUrl(c)?.let { c.format to it } }
 
@@ -363,6 +433,7 @@ class NewPipeStreamResolver(
         if (start < 0 || end < start) null else LongRange(start.toLong(), end.toLong())
 
     private companion object {
+        const val TAG = "StreamResolver"
         val EXPIRY_MARGIN_MS = TimeUnit.MINUTES.toMillis(10)
         val DEFAULT_TTL_MS = TimeUnit.HOURS.toMillis(5)
     }
